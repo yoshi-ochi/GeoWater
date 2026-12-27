@@ -220,16 +220,18 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
   float nv = dot(Nw, V); if (nv < 0.03) { Nw = normalize(Nw + V * (0.03 - nv)); nv = 0.03; }
 
   // ---- 泡: 気泡の塊ひとつずつの丸みから、覆う範囲・向き・厚みを求める ----
-  float stp = smoothstep(0.9, 2.4, length(s.xy)) * (1.0 - cw); float ml = lodM(float(textureSize(tMap, 0).y) * 0.5) + 1.9 * stp; vec4 fm = textureLod(tMap, uv, ml);
-  if (stp > 0.01 && fm.g > 0.01) { // 急な落ち口: 真上からの地図では縦に伸びるので、面に沿う座標で気泡の塊を作り直す
-    float al = abs(s.x) > abs(s.y) ? p.y : p.x; vec2 fq = vec2(al, vPos.y * 0.8 + uTime * 0.55); float lf = lodM(2.1 * float(textureSize(tFoamTex, 0).x)); vec4 fa = textureLod(tFoamTex, fq * 2.1, lf), fb = textureLod(tFoamTex, fq * vec2(4.7, 3.6) + vec2(0.31, uTime * 0.4), lf + 1.0);
-    float cl = 0.6 * fa.z + 0.4 * fb.z, th = 0.78 - 0.72 * sat(fm.g * 1.25); fm.g = mix(fm.g, smoothstep(th - 0.10, th + 0.22, cl), stp); fm.r = mix(fm.r, cl * fm.g, stp * 0.7); }
+  float stp = max(smoothstep(0.9, 2.4, length(s.xy)) * (1.0 - cw), smoothstep(0.10, 0.55, cw)); vec3 sb = vec3(0.0); float ml = lodM(float(textureSize(tMap, 0).y) * 0.5) + 1.9 * stp; vec4 fm = textureLod(tMap, uv, ml);
+  float cov = max(fm.g, smoothstep(0.05, 0.75, ci.x) * smoothstep(0.10, 0.55, cw)); if (stp > 0.01 && cov > 0.01) { // 急な落ち口と砕けた前面: 真上からの地図では縦に伸びるので、面に沿う座標で気泡の塊を作り直す
+    float al = abs(Nw.x) > abs(Nw.z) ? p.y : p.x, up1 = smoothstep(0.80, 0.55, Nw.y); vec2 fq = mix(vec2(p.y, vPos.x - uTime * 0.35), vec2(al, vPos.y * 0.85 + uTime * 0.50), step(0.5, up1)); float lf = lodM(2.1 * float(textureSize(tFoamTex, 0).x)), e = max(0.0040, gPx);
+#define LUMP(q) (0.50 * textureLod(tFoamTex, (q) * 1.7 + vec2(0.17, uTime * 0.11), max(lf, 4.0)).w + 0.33 * textureLod(tFoamTex, (q) * 3.1, max(lf + 0.5, 3.0)).w + 0.17 * textureLod(tFoamTex, (q) * vec2(5.3, 4.6) + vec2(0.31, uTime * 0.23), max(lf + 1.3, 2.4)).w)
+    float cl = LUMP(fq), th = 0.72 - 0.42 * sat(cov * 1.15); sb = (vec3(LUMP(fq + vec2(e, 0.0)) - cl, LUMP(fq + vec2(0.0, e)) - cl, 0.0) / e * 0.050) * stp; sb = abs(Nw.x) > abs(Nw.z) ? vec3(0.0, sb.y, sb.x) : vec3(sb.x, sb.y, 0.0);
+    fm.g = mix(fm.g, smoothstep(th - 0.14, th + 0.16, cl), stp); fm.r = mix(fm.r, (cl - 0.5) * 2.2 + 0.36, stp); fm.b = mix(fm.b, fm.g * 0.8, stp); }
   float op = 0.0; vec3 fcol = vec3(0.0); if (fm.g > 0.01) {
     vec2 px = exp2(ml) / vec2(textureSize(tMap, 0)), wd = 2.0 * px * DOM_SIZE; float den = textureLod(tMap, uv, max(3.6, ml)).g, low = textureLod(tMap, uv, max(2.5, ml)).r;
     vec2 gb = vec2(textureLod(tMap, uv + vec2(px.x, 0.0), ml).r - textureLod(tMap, uv - vec2(px.x, 0.0), ml).r, textureLod(tMap, uv + vec2(0.0, px.y), ml).r - textureLod(tMap, uv - vec2(0.0, px.y), ml).r) / wd * 0.0021;
     // 接写: 流れに乗る細かな気泡。地図の解像度より小さい粒を補う
     float fin = smoothstep(0.0011, 0.0005, gPx), bub = 0.5; if (fin > 0.0) { vec4 fu = textureLod(tFlowUV, uv, 0.0); float k = abs(2.0 * fract(uTime / CYC) - 1.0), lf = lodM(3.2 * float(textureSize(tFoamTex, 0).x)); vec2 q0 = (p - fu.xy) * 3.2, q1 = (p - fu.zw) * 3.2 + 0.37, o = vec2(0.0018 * 3.2, 0.0); float b0 = mix(textureLod(tFoamTex, q0, lf).z, textureLod(tFoamTex, q1, lf).z, k), bx = mix(textureLod(tFoamTex, q0 + o, lf).z, textureLod(tFoamTex, q1 + o, lf).z, k), by = mix(textureLod(tFoamTex, q0 + o.yx, lf).z, textureLod(tFoamTex, q1 + o.yx, lf).z, k); bub = b0; gb += vec2(bx - b0, by - b0) * 0.55 * fin; fm.g *= mix(1.0, smoothstep(0.10, 0.55, fm.g + 0.45 * b0), fin); fm.r += (b0 - 0.4) * 0.35 * fin; }
-    vec3 nf = normalize(Nw - vec3(gb.x, 0.0, gb.y) * 1.0); float thick = smoothstep(0.30, 0.90, den), fresh = fm.b / max(fm.g, 0.05);
+    vec3 nf = normalize(Nw - vec3(gb.x, 0.0, gb.y) * (1.0 - stp) - clamp(sb, -1.2, 1.2)); den = mix(den, cov, stp); low = mix(low, 0.42, stp); float thick = smoothstep(0.30, 0.90, den), fresh = fm.b / max(fm.g, 0.05);
     float wrap = max((dot(nf, uSun) + 0.45) / 1.45, 0.0), back = pow(max(dot(-V, uSun), 0.0), 2.0); float cav = mix(0.58, 1.0, smoothstep(-0.20, 0.25, fm.r - low * 0.85));
     vec3 alb = mix(vec3(0.42, 0.455, 0.465), vec3(0.655, 0.665, 0.655), thick * (0.6 + 0.4 * fresh));
     fcol = alb * cav * (uSunColor * wrap * mix(textureLod(tBedL, uv, 4.0).x, 1.0, 0.35) * 0.78 + irradiance(normalize(nf + vec3(0.0, 0.3, 0.0))) * mix(bl.y, 1.0, 0.5) + uSunColor * back * 0.10);
