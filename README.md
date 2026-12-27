@@ -74,6 +74,8 @@ node tools/fps.mjs 1440 900 2
 node tools/perf.mjs rock 3 medium
 ```
 
+撮影は `sh tools/shoot.sh 名前 '[{"scene":"sand","level":3,"t":[1.5],"views":["shore"]}]' 700 440 2`。途中で止まったページが残ると極端に遅くなるので、`node tools/clean.mjs` で閉じる。
+
 流体計算をやり直すときは `node bake/flip.mjs`(5条件並列で約5分、`bake/out` に約500 MB)→ `node bake/fit.mjs`(約30秒、`src/wave-data.js` を書き換える)。処理ごとの GPU 時間は `node tools/passes.mjs rock 3`。
 
 見比べの記録は `docs/review-log.md`、参照資料は `docs/references.md`。
