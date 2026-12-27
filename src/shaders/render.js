@@ -119,7 +119,7 @@ Mat groundMat(vec2 p, vec2 uv, float wet, float lod) {
     m.rough = 0.88; slope += g * 0.55;
     float id = bm.x * 2.0;
     if (id > 0.95) { a = id > 1.46 ? vec3(0.115, 0.10, 0.088) : mix(vec3(0.44, 0.415, 0.36), vec3(0.545, 0.515, 0.455), d.z); slope = bn.xy * 0.8; }
-    a *= mix(vec3(1.0), vec3(0.47, 0.45, 0.425), wet); m.albedo = a;
+    a *= mix(vec3(1.0), vec3(0.60, 0.575, 0.545), wet); m.albedo = a;
   }
   m.n = normalize(vec3(-slope.x, 1.0, -slope.y));
   return m;
@@ -235,21 +235,21 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
     vec3 under;
     if (cw > 0.60) under = vec3(0.0); else if (h > 0.0025) {
       under = throughWater(vPos, R, h, path, hit, esc);
-      if (esc) under = uScatter * 0.6;
+      if (esc) { under = (uScatter * 0.8 + mix(vec3(0.13, 0.17, 0.165), vec3(0.20, 0.185, 0.13), uScene == 0 ? 1.0 : 0.25)) * (irradiance(vec3(0,1,0)) + uSunColor * uSun.y * 0.45) * 0.62; path = min(path, 0.12); }
     } else under = m.albedo * (uSunColor * ndl * bl.x + irr) * 0.96;
     // 吸収と散乱(濁り・水中の気泡)
     vec3 amb = irradiance(vec3(0,1,0)) * mix(bl.y, 1.0, 0.5) + uSunColor * uSun.y * 0.42 * mix(bl.x, 1.0, 0.35);
     vec3 T = exp(-uAbsorb * path);
     vec3 silt = uScene == 0 ? vec3(0.40, 0.325, 0.225) : vec3(0.26, 0.255, 0.21);
-    float sd = F.z * (uScene == 0 ? 26.0 : 7.0) * path; float bd = F.y * F.y * 34.0 * path;
+    float sd = F.z * (uScene == 0 ? 26.0 : 7.0) * path; float bd = F.y * F.y * (uScene == 0 ? 26.0 : 15.0) * path;
     vec3 sc = uScatter * amb * (1.0 - T);
     float o1 = 1.0 - exp(-sd), o2 = 1.0 - exp(-bd);
     under = under * T + sc; under = mix(under, silt * amb * 0.80, o1 * 0.80); under = mix(under, vec3(0.56, 0.635, 0.635) * amb * 0.84, o2 * 0.86);
-    float cs = uScene == 0 ? max(cw, 0.30 * smoothstep(0.22, 0.60, length(s.xy)) * smoothstep(0.015, 0.045, h)) : cw; // 立ち上がった波の面も、底より水の色が見える
+    float up = smoothstep(0.015, 0.10, vPos.y - uSea) * smoothstep(0.02, 0.06, h); float cs = max(cw, (uScene == 0 ? 0.75 : 0.38) * smoothstep(0.12, 0.50, length(s.xy)) * smoothstep(0.015, 0.045, h) * (0.35 + 0.65 * up)); // 立ち上がった波の面も、底より水の色が見える
     if (cs > 0.02) { // 水脈: 向こう側の空や底の色が厚みに応じて透け、日が当たると内から光る
       float th = min(ci.y, 0.075) * 1.4 / max(nv, 0.45); vec3 dn = (uScene == 0 ? vec3(0.300, 0.250, 0.180) : vec3(0.120, 0.120, 0.095)) * amb * 0.62, bg = mix(dn, skyL(normalize(R + vec3(0.0, 1e-3, 0.0)), 4.5) * 0.85, smoothstep(-0.25, 0.30, R.y));
       vec3 Tc = exp(-uAbsorb * th * 1.3); float back = pow(max(dot(-V, uSun), 0.0), 3.0) * smoothstep(0.12, 0.01, ci.y);
-      vec3 cu = bg * Tc + mix(uScatter * 0.9 + vec3(0.020, 0.030, 0.024), silt * 0.55, sat(F.z * 0.8)) * (uScene == 0 ? 1.0 : 0.62) * amb * (1.0 - exp(-th * 3.6)) + uSunColor * back * vec3(0.10, 0.17, 0.14); under = mix(under, cu, smoothstep(0.02, 0.60, cs)); path = mix(path, th, cw);
+      vec3 cu = bg * Tc + mix(uScatter * 0.9 + vec3(0.020, 0.030, 0.024), silt * 0.55, sat(F.z * 0.8)) * (uScene == 0 ? 1.0 : 0.62) * amb * (1.0 - exp(-th * 3.6)) + uSunColor * back * vec3(0.10, 0.17, 0.14) + uSunColor * (1.0 - cw) * up * (uScene == 0 ? vec3(0.066, 0.098, 0.070) : vec3(0.034, 0.056, 0.046)) * (0.35 + 0.65 * pow(max(dot(-V, uSun), 0.0), 1.5)); under = mix(under, cu, smoothstep(0.02, 0.60, cs)); path = mix(path, th, cw);
     }
     // 水面反射と太陽のきらめき
     float var = min(nvar * (uScene == 1 ? 0.55 : 0.30), uScene == 1 ? 0.30 : 0.10); float thin = smoothstep(0.0035, 0.0006, h); // 薄い膜は粒の凹凸を拾ってにじむ
@@ -272,7 +272,7 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
     vec3 alb = mix(vec3(0.42, 0.455, 0.465), vec3(0.655, 0.665, 0.655), thick * (0.6 + 0.4 * fresh));
     vec3 fcol = alb * cav * (uSunColor * wrap * mix(textureLod(tBedL, uv, 4.0).x, 1.0, 0.35) * 0.78 + irradiance(normalize(nf + vec3(0.0, 0.3, 0.0))) * mix(bl.y, 1.0, 0.5) + uSunColor * back * 0.10);
     vec3 Hf = normalize(V + uSun); fcol += uSunColor * 0.05 * pow(max(dot(nf, Hf), 0.0), 40.0) + skyL(reflect(-V, nf), 4.0) * 0.05; // 泡の膜の小さな照り
-    float op = fm.g * mix(0.30, 0.96, smoothstep(0.12, 0.70, den)) * mix(0.75, 1.0, cover); col = mix(col, fcol, sat(op));
+    float op = fm.g * mix(0.30, 0.96, smoothstep(0.12, 0.70, den)) * mix(0.75, 1.0, cover); if (uScene == 1) { vec2 bs = textureLod(tBedN, uv, 1.0).xy; float st = smoothstep(0.9, 1.8, length(bs)) * smoothstep(0.020, 0.006, h); if (st > 0.01) { vec4 g = DET(vec2(abs(bs.x) > abs(bs.y) ? p.y : p.x, vPos.y * 0.45 + uTime * 0.16) * 2.6, 2.6); op *= mix(1.0, smoothstep(0.42, 0.72, 0.5 * g.z + 0.5 * g.w) * 0.9, st); } } col = mix(col, fcol, sat(op));
   }
   if (uDebug > 0) {
     if (uDebug == 1) col = mix(vec3(0.30, 0.25, 0.19), vec3(0.05, 0.28, 0.42), sat(h / 0.12)) + vec3(0.1, 0.25, 0.25) * step(4e-4, h);

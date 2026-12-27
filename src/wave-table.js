@@ -15,7 +15,7 @@ export function waveTextures() {
   const NP = 9, { NE, NQ, GX, GY, NC } = W, A = table(W.curve, Int16Array, NP), a = new Float32Array(NQ * NE * NP * 4);
   A.forEach((r, m) => { let tip = -1, best = 0; const L = [0]; for (let q = 1; q < NQ; q++) L.push(L[q - 1] + Math.hypot(r[q * 2] - r[q * 2 - 2], r[q * 2 + 1] - r[q * 2 - 1])); // 先端 = 前へ突き出してから戻る点
     for (let q = 6; q < NQ - 6; q++) { let back = 0; for (let k = q; k < NQ; k++) back = Math.max(back, r[q * 2] - r[k * 2]); if (r[q * 2 + 1] > 0.02 && r[q * 2] >= r[q * 2 - 2] && back > best + 1e-4) { best = back; tip = q; } }
-    for (let q = 0; q < NQ; q++) { const x = r[q * 2], y = r[q * 2 + 1], o = (m * NQ + q) * 4; a[o] = x; a[o + 1] = y; a[o + 2] = ss(-0.75, -0.30, x) * ss(0.03, 0.22, y) * ss(2.5, 1.9, x); a[o + 3] = tip < 0 ? 0 : ss(0.02, 0.25, best) * Math.exp(-(((L[q] - L[tip]) / 0.24) ** 2)); } });
+    for (let q = 0; q < NQ; q++) { const x = r[q * 2], y = r[q * 2 + 1], o = (m * NQ + q) * 4; a[o] = x; a[o + 1] = y; const e = (m % NE) / (NE - 1) * W.EMAX, land = ss(1.0, 1.9, e); a[o + 2] = ss(-0.75, -0.30, x) * ss(0.03 - 0.10 * land, 0.22 - 0.21 * land, y) * ss(2.5 - 0.5 * land, 1.9 - 0.7 * land, x - 0.25 * land); a[o + 3] = tip < 0 ? 0 : ss(0.02, 0.25, best) * Math.exp(-(((L[q] - L[tip]) / 0.24) ** 2)); } });
   const J = table(W.field, Int8Array, NC), n = GX * GY, b = new Float32Array(GX * GY * NC * NE * 4);
   for (let p = 0; p < NC; p++) for (let e = 0; e < NE; e++) { const r = J[p * NE + e]; for (let i = 0; i < n; i++) { const o = (e * n * NC + p * n + i) * 4; b[o] = r[i]; b[o + 1] = r[n + i]; b[o + 2] = r[2 * n + i]; } }
   return { curve: tex(a, NQ, NE, NP), jet: tex(b, GX, GY * NC, NE) };

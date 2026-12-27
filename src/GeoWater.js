@@ -44,7 +44,7 @@ export class GeoWater extends THREE.Group {
     if (!renderer.extensions.has('EXT_color_buffer_float')) throw new Error('GeoWater: 浮動小数点テクスチャへの描画に未対応の端末です');
     renderer.extensions.get('OES_texture_float_linear');
     this.renderer = renderer;
-    this.opts = { scene: 'sand', level: 2, quality: 'medium', seed: 1, walls: true, sunAzimuth: 238, sunElevation: 38, clarity: 0.6, viscosity: 1, exposure: 0.62, maxPixels: 1.0e6, cloud: 0.45, ...opts };
+    this.opts = { scene: 'sand', level: 2, quality: 'medium', seed: 1, walls: true, sunAzimuth: 215, sunElevation: 40, clarity: 0.6, viscosity: 1, exposure: 0.62, maxPixels: 1.0e6, cloud: 0.45, ...opts };
     this.q = { ...(QUALITY[this.opts.quality] || QUALITY.medium), ...this.opts.override };
     this.time = 0; this.frame = 0; this.acc = 0; this._waves = []; this._nextWave = 0; this._waveN = 0; this.resolution = 1; this._v2 = new THREE.Vector2();
     { const b = this.opts.breaker, v = b in BREAKERS ? BREAKERS[b].xi : parseFloat(b); this.opts.breaker = Number.isFinite(v) ? v : null; } this.sceneName = this.opts.scene; this._sea();

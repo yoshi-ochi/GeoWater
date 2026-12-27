@@ -214,7 +214,7 @@ void main() {
   float stir = smoothstep(0.35, 1.1, sp) * smoothstep(0.0015, 0.006, s.x) + 2.5 * brk + 1.5 * cf; F.z = min(F.z * exp(-uDt / 1.6) + stir * uSilt * uDt * (1.0 - F.z), 1.0); if (s.x < 2e-5) F.xyz = vec3(0.0);
   float var = 0.25 + 1.5 * textureLod(tFoamTex, wp * 0.5 + vec2(0.07, 0.0) * floor(uTime * 0.5), 5.0).w * smoothstep(0.35, 0.6, textureLod(tFoamTex, wp * 0.5 + vec2(0.07, 0.0) * floor(uTime * 0.5), 5.0).w);
   outF = vec4(F.xyz, 1.0); outU = clamp(U, -4.0, 4.0);
-  outK = vec4((brk * 16.0 + shear * 1.5 + fall * 6.0 + imp * 26.0) * var + edge * (uScene == 0 ? 7.0 : 2.5) + F.y * F.y * 1.6 * deep, imp * 34.0 + fall * 2.0 + brk * (uScene == 1 ? 5.0 : 2.0), min(0.35 + 1.25 * max(un, 0.0) + 0.30 * sp, 2.9), min(abs(div) + abs(curl), 60.0));
+  outK = vec4((brk * 16.0 + shear * 1.5 + fall * 6.0 + imp * 26.0) * var + edge * (uScene == 0 ? 7.0 : 2.5) + F.y * F.y * (uScene == 1 ? 5.5 : 1.6) * deep, imp * 34.0 + fall * 2.0 + brk * (uScene == 1 ? 5.0 : 2.0), min(0.35 + 1.25 * max(un, 0.0) + 0.30 * sp, 2.9), min(abs(div) + abs(curl), 60.0));
 }`;
 
 // 基質の含水。G = (間隙飽和度, 表面のぬれ, -, -)
