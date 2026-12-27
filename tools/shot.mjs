@@ -6,14 +6,15 @@ const tiles = []; const p = await b.newPage(); setTimeout(async () => { console.
 p.on('console', (m) => { if (['error', 'warn', 'warning'].includes(m.type())) console.log(m.type(), m.text().slice(0, 1500)); }); p.on('pageerror', (e) => console.log('ERR', e.message));
 try {
   for (const s of JSON.parse(spec)) {
-    const u = new URLSearchParams({ scene: s.scene, level: s.level, quality: s.quality || 'medium', ...(s.sun ? { 'sun-azimuth': s.sun[0], 'sun-elevation': s.sun[1] } : {}), ...(s.clarity != null ? { clarity: s.clarity } : {}), ...(s.seed ? { seed: s.seed } : {}) });
+    const u = new URLSearchParams({ scene: s.scene, level: s.level, quality: s.quality || 'medium', ...(s.sun ? { 'sun-azimuth': s.sun[0], 'sun-elevation': s.sun[1] } : {}), ...(s.clarity != null ? { clarity: s.clarity } : {}), ...(s.breaker != null ? { breaker: s.breaker } : {}), ...(s.seed ? { seed: s.seed } : {}) });
     const t0 = Date.now(); await p.goto('http://localhost:5188/shot.html?' + u, { waitUntil: 'domcontentloaded' }); await p.waitForFunction('window.ready', { timeout: 60000 }); let now = 0;
     for (const t of s.t) {
       await p.evaluate((d) => { w.advance(d); const g = w.renderer.getContext(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); }, t - now); now = t;
       for (const v of s.views) {
         await p.evaluate((v, d) => { w.water.setDebug(d); w.setView(v, true); w.draw(); }, v, s.debug || 0);
         const png = Buffer.from((await p.evaluate(() => w.canvas.toDataURL('image/png'))).split(',')[1], 'base64');
-        const lab = `${s.scene} L${s.level} t${t} ${typeof v === 'string' ? v : 'custom'}`; const bg = await sharp({ create: { width: w, height: h, channels: 3, background: '#c6cdc8' } }).png().toBuffer();
+        const lab = `${s.scene} L${s.level} ${s.breaker || ''} t${t} ${typeof v === 'string' ? v : 'custom'}`; const bg = await sharp({ create: { width: w, height: h, channels: 3, background: '#c6cdc8' } }).png().toBuffer();
+        if (s.front) console.log('t', t, await p.evaluate(() => { const r = w.renderer, R = w.water.R.front[0], n = R.height, a = new Float32Array(8), b = new Float32Array(8); const o = []; for (const y of [0, n / 4 | 0, n / 2 | 0]) { r.readRenderTargetPixels(R, 0, y, 2, 1, a, undefined, 0); r.readRenderTargetPixels(R, 0, y, 2, 1, b, undefined, 1); for (const i of [0, 4]) if (a[i] < 1.5) o.push(`s${i / 4} x${a[i].toFixed(2)} yc${a[i + 1].toFixed(3)} yt${a[i + 2].toFixed(3)} v${a[i + 3].toFixed(2)} e${b[i].toFixed(2)} P${b[i + 1].toFixed(2)} w${b[i + 2].toFixed(2)} J${b[i + 3].toFixed(3)}`); } return o.join(' | '); }));
         tiles.push(await sharp(bg).composite([{ input: png }, { input: Buffer.from(`<svg width="${w}" height="18"><rect width="190" height="17" fill="#223" opacity=".55"/><text x="4" y="13" font-size="12" font-family="Arial" fill="#eee">${lab}</text></svg>`), top: 0, left: 0 }]).png().toBuffer());
       }
     }

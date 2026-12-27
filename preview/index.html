@@ -12,8 +12,10 @@
 <section id="panel" aria-label="設定">
   <div class="row" id="scene" role="group" aria-label="基質"></div>
   <div class="row" id="level" role="group" aria-label="波の強さ"></div>
+  <div class="row" id="breaker" role="group" aria-label="砕け方"></div>
   <details>
     <summary>光と水の調整</summary>
+    <label>砕け方 <output></output><input type="range" id="xi" min="-1.2" max="1.61" step="0.01"></label>
     <label>太陽の高さ <output></output><input type="range" id="el" min="8" max="75" step="1" data-unit="°"></label>
     <label>太陽の向き <output></output><input type="range" id="az" min="0" max="360" step="1" data-unit="°"></label>
     <label>水の透明度 <output></output><input type="range" id="clarity" min="0" max="1" step="0.01"></label>

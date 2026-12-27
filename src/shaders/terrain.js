@@ -3,7 +3,7 @@ import { COMMON, NOISE } from './common.js';
 // ---- 地形の高さ(起動時に 1 回だけ GPU で焼く) ----
 const HEAD = COMMON + NOISE + /* glsl */`
 in vec2 vUv; out vec4 outColor;
-uniform int uSeed, uStage; uniform sampler2D tHeight; // 0: 大きな形, 1: 勾配を整えた後に割れ目・層・肌を刻む
+uniform float uSlope, uShore; uniform int uSeed, uStage; uniform sampler2D tHeight; // 0: 大きな形, 1: 勾配を整えた後に割れ目・層・肌を刻む
 
 // p は m。freq は 2m あたりの整数セル数
 vec2 S(vec2 p, float n) { return (p + vec2(2.0, 1.0)) * n * 0.5; }
@@ -13,7 +13,7 @@ export const SAND_HEIGHT_FS = HEAD + /* glsl */`
 vec4 sandHeight(vec2 p) {
   // 前浜勾配 ~1/8、沖側はやや緩く、上部に弱いバーム
   float x = p.x - 0.045 * sin(PI * p.y + 0.6) - 0.02 * sin(3.0 * PI * p.y + 2.1); // カスプ
-  float h = 0.138 * (x - 0.10) + 0.012 * x * abs(x);
+  float h = uSlope * (x - uShore) + 0.012 * x * abs(x);
   h += 0.012 * smoothstep(0.55, 0.85, x) - 0.010 * smoothstep(0.9, 1.15, x);
   h += 0.0065 * fbm(S(p, 4.0), P(4.0), 3, 0.5, uSeed + 3);
   // 水中の砂れん(峰は岸に平行、ところどころ分岐)

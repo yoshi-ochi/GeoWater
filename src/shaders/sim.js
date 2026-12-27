@@ -1,4 +1,5 @@
 import { COMMON, NOISE } from './common.js';
+import { BREAKER_FN } from './breaker.js';
 
 // ---- 浅水方程式(HLL + 静水圧再構成 + MUSCL)。state = (h, hu, hw, b) ----
 export const SWE_FS = COMMON + /* glsl */`
@@ -190,7 +191,7 @@ void main() {
 // 泡・気泡混入・濁りの移流。F = (表面の泡, 水中の気泡, 濁り, 泡の古さ), U = 細部模様の移流座標 2 相
 // K.x = 泡の有無。近くは寄り集まり少し離れると反発する規則で、量に応じて 一面→穴→網目→切れ端→点 と自然に形が変わる。
 // 流れで引き伸ばされても常に元の太さへ戻り、急な岩では岩肌に沿った距離で測る
-export const FOAM_FS = COMMON + /* glsl */`
+export const FOAM_FS = COMMON + BREAKER_FN + /* glsl */`
 in vec2 vUv; layout(location=0) out vec4 outF; layout(location=1) out vec4 outU; layout(location=2) out vec4 outK;
 uniform sampler2D tState, tFoam, tFlowUV, tFoamK, tFoamTex;
 uniform float uDt, uTime, uFoamGain, uFoamLife, uSilt; uniform int uScene;
@@ -204,8 +205,9 @@ void main() {
   // 計算格子より小さい渦が泡をちぎる
   float tb = (0.03 + 0.20 * F0.y) * smoothstep(0.02, 0.35, length(u)) * smoothstep(0.003, 0.02, s.x); float tt = uTime * 1.7;
   vec2 sw = vec2(sin(wp.y * PI * 14.0 + 1.9 * sin(wp.x * 23.0 + tt) + tt), sin(wp.x * 41.0 + 2.1 * sin(wp.y * PI * 9.0 - tt) - tt * 1.3)) + 0.7 * vec2(sin(wp.y * PI * 31.0 - 2.0 * sin(wp.x * 57.0 - tt * 1.4)), sin(wp.x * 88.0 + 1.8 * sin(wp.y * PI * 22.0 + tt * 1.6)));
-  vec2 back = vUv - uDt * (u + sw * tb) / DOM_SIZE;
-  vec4 F = texture(tFoam, back); vec4 U = texture(tFlowUV, vUv - uDt * u / DOM_SIZE) + vec4(u, u) * uDt;
+  float lag = 1.0 - 0.32 * smoothstep(0.05, 0.5, F0.y) * smoothstep(0.006, 0.02, s.x); // 沈んだ気泡は遅れて浮き、波の後ろに泡を残す
+  vec2 back = vUv - uDt * (u * lag + sw * tb) / DOM_SIZE;
+  vec4 F = texture(tFoam, back); vec4 U = texture(tFlowUV, vUv - uDt * u * lag / DOM_SIZE) + vec4(u, u) * uDt * lag;
   // 2 相を交互にリセット(重みが 0 のとき)
   float p0 = fract((uTime - uDt) / CYC), p1 = fract(uTime / CYC);
   if (p1 < p0) U.xy = vec2(0.0);
@@ -223,23 +225,24 @@ void main() {
   // 砕波: 収束しながら前面が切り立つところ。岩では衝突とせん断も効く
   float brk = smoothstep(2.0, 9.0, -div) * smoothstep(0.12, 0.32, steep) * deep * smoothstep(0.10, 0.4, sp); brk = max(brk, 0.8 * smoothstep(0.32, 0.65, steep) * deep * smoothstep(0.3, 0.8, sp) * float(uScene == 0));
   if (uScene == 0) brk *= mix(0.12, 1.0, smoothstep(0.012, 0.042, s.x)); // 小さな波は空気をほとんど巻き込まない
+  float cf = 0.0; for (int i = 0; i < 2; i++) { Front f = getFront(i, wp.y); if (f.x > 1.2 || f.J < 0.008) continue; float q = curlQ(f, wp.x), nr = smoothstep(-0.15, 0.1, q) * smoothstep(1.2, 0.95, q); brk *= mix(1.0, 0.25 * smoothstep(1.0, 1.6, f.e), nr); if (q > 0.0 && q < 1.0) cf = max(cf, curlFoam(f, q, 0.0) * f.w * smoothstep(0.018, 0.055, f.J) * smoothstep(0.0, 0.7, f.e)); } // 砕ける波の泡は前面の追跡から
   float shear = smoothstep(14.0, 45.0, abs(curl)) * smoothstep(0.25, 0.8, sp) * deep;
   float fall = uScene == 1 ? smoothstep(0.55, 1.4, sp) * smoothstep(0.35, 1.0, steep) * smoothstep(0.002, 0.008, s.x) : 0.0;
   // 遡上先端の細い泡の縁
   float dryN = 1.0 - smoothstep(0.0, 8e-4, min(min(w.x, ea.x), min(so.x, no.x)));
   float edge = dryN * smoothstep(0.04, 0.28, dot(u, -normalize(vec2(ea.x - w.x, no.x - so.x) + 1e-6))) * smoothstep(3e-4, 2e-3, s.x);
   vec4 n0 = textureLod(tFoamTex, wp * 0.5 + vec2(0.07, 0.0) * floor(uTime * 0.5), 5.0); float var = 0.35 + 1.1 * n0.w;
-  float src = (brk * (uScene == 0 ? 17.0 : 8.0) + shear * 0.5 + fall * 0.9) * var + edge * (uScene == 0 ? 6.0 : 1.7);
+  float src = smoothstep(0.10, 0.75, cf + (n0.w - 0.5) * 1.1 * step(0.01, cf)) * 10.0 + (brk * (uScene == 0 ? 17.0 : 8.0) + shear * 0.5 + fall * 0.9) * var + edge * (uScene == 0 ? 6.0 : 1.7);
   float fresh = src * uFoamGain * uDt;
   float life = uFoamLife * mix(0.40, 1.0, smoothstep(4e-4, 3e-3, s.x)) * (0.50 + 0.65 * F.x);
   // 収束で寄り集まり、引き波のように広がる流れでは薄まってちぎれる
   F.x *= 1.0 + uDt * (0.6 * clamp(-div, 0.0, 10.0) - 0.42 * clamp(div, 0.0, 10.0));
   F.x = min(F.x * exp(-uDt / life) + fresh * (1.15 - min(F.x, 1.15)), 1.15);
-  F.y = min(F.y * exp(-uDt / 0.75) + (brk * 5.0 + fall * 2.0 + shear * 0.5) * uFoamGain * uDt * (1.0 - F.y), 1.0);
+  F.y = min(F.y * exp(-uDt / 0.75) + (cf * 9.0 + brk * 5.0 + fall * 2.0 + shear * 0.5) * uFoamGain * uDt * (1.0 - F.y), 1.0);
   // 巻き上がった砂。底面せん断で供給し沈降で減る
-  float stir = smoothstep(0.35, 1.1, sp) * smoothstep(0.0015, 0.006, s.x) + 2.5 * brk;
+  float stir = smoothstep(0.35, 1.1, sp) * smoothstep(0.0015, 0.006, s.x) + 2.5 * brk + 1.5 * cf;
   F.z = min(F.z * exp(-uDt / 1.6) + stir * uSilt * uDt * (1.0 - F.z), 1.0);
-  F.w = mix(min(F.w + uDt * 0.36, 1.0), 0.0, sat(fresh / (F.x + 0.02) * 1.6));
+  F.w = mix(min(F.w + uDt * 1.0, 1.0), 0.0, sat(fresh / (F.x + 0.02) * 1.6));
   if (s.x < 2e-5) { F.yz = vec2(0.0); }
 
   // ---- 泡のまとまり ----
@@ -252,14 +255,14 @@ void main() {
     for (int i = 0; i < 6; i++) { float an = float(i) * PI / 3.0 + j; vec2 o = vec2(cos(an), sin(an)) * lam * 0.52; o -= ge * dot(gm, o); a1 += K(back + o / DOM_SIZE); }
     for (int i = 0; i < 9; i++) { float an = float(i) * PI / 4.5 - j; vec2 o = vec2(cos(an), sin(an)) * lam * 1.55; o -= ge * dot(gm, o); a2 += K(back + o / DOM_SIZE); }
     a1 = (a1 + k) / 7.0; a2 /= 9.0;
-    float dn = pow(sat(F.x), 1.25) * 1.12 + (n1.w - 0.5) * 0.42 * (1.0 - 0.6 * F.x) - 0.10 * F.w * (1.0 - F.x);
+    vec4 n3 = textureLod(tFoamTex, wp * 0.5 + vec2(0.13, 0.5), 6.0); float dn = pow(sat(F.x), 1.25) * 1.12 + ((n1.w - 0.5) * 0.42 + (n3.w - 0.5) * 1.1 * sat(F.w * 1.6)) * (1.0 - 0.45 * F.x) - 0.46 * F.w * (1.15 - 0.6 * F.x);
     float drive = (a1 - a2) * 2.1 + (dn - 0.45) * 2.5 + (n2.w - 0.5) * mix(0.9, 2.2, sat(fresh * 12.0));
     float target = smoothstep(-0.42, 0.42, drive) * smoothstep(0.03, 0.12, F.x);
     float rate = 1.5 + 0.55 * min(abs(div) + abs(curl) * 0.4, 18.0) + 60.0 * sat(fresh * 3.0); rate *= mix(0.35, 1.0, moving);
     k += (target - k) * (1.0 - exp(-uDt * rate));
   } else k = 0.0;
   if (vUv.x < 0.02) { F = vec4(0.0); k = 0.0; }
-  outF = F; outU = clamp(U, -4.0, 4.0); float str = textureLod(tFoamK, back, 0.0).y; str += (min((abs(div) + abs(curl) + abs(vel(ea).x - vel(w).x) / d.x) * 0.06, 1.0) - str) * (1.0 - exp(-uDt * 9.0));
+  outF = F; outU = clamp(U, -4.0, 4.0); float str = textureLod(tFoamK, back, 0.0).y; str += (min((abs(div) + abs(curl) + abs(vel(ea).x - vel(w).x) / d.x) * 0.06, 1.0) - str) * (1.0 - exp(-uDt * 9.0)); str = max(str, textureLod(tFoamK, back, 0.0).y * exp(-uDt * 1.3)); str = max(str, smoothstep(0.08, 0.40, F.y)); // かき混ぜの名残はゆっくり消える
   outK = vec4(k, str, 0.0, 1.0);
 }`;
 
@@ -320,7 +323,7 @@ void main() {
 }`;
 
 // しぶき
-export const SPRAY_FS = COMMON + NOISE + /* glsl */`
+export const SPRAY_FS = COMMON + NOISE + BREAKER_FN + /* glsl */`
 layout(location=0) out vec4 outP; layout(location=1) out vec4 outV;
 uniform sampler2D tPos, tVel, tState, tSurf; uniform float uDt, uSpray; uniform int uFrame;
 void main() {
@@ -329,6 +332,15 @@ void main() {
     V.y -= 9.81 * uDt; V.xyz *= exp(-uDt * 0.35 / max(V.w * 400.0, 0.2)); P.xyz += V.xyz * uDt; P.w -= uDt;
     float g = textureLod(tSurf, toUV(P.xz), 0.0).w;
     if (P.y < g || abs(P.z) > 1.0 || P.x > 1.0 || P.x < -1.0) P.w = 0.0;
+  } else if ((c.x + c.y) % 5 < 3) { // 砕ける波頭と着水点から
+    vec3 r = hash3(c + ivec2(uFrame * 7, 0), uFrame), r2 = hash3(c + ivec2(0, uFrame * 5), uFrame + 9), r3 = hash3(c + ivec2(uFrame * 3, uFrame), uFrame + 21); float z = r.x * 2.0 - 1.0; Front f = getFront(uFrame % 2, z);
+    if (f.w > 0.2 && f.e > 0.1 && f.e < 6.0) {
+      float ld = f.P * smoothstep(0.85, 1.05, f.e) * smoothstep(2.4, 1.2, f.e), cr = mix(1.0, 0.25, f.P) * smoothstep(0.1, 0.8, f.e) * smoothstep(6.0, 2.0, f.e); float big = smoothstep(0.02, 0.09, f.J), sg = sqrt(9.81 * f.J);
+      if (r.y < (ld * 0.55 + cr * 0.10) * big * uSpray * 2.0) {
+        bool L = r.z < ld * 0.55 / max(ld * 0.55 + cr * 0.10, 1e-3); vec2 a = L ? vec2(1.35 + 0.5 * r2.x, 0.12) : vec2(-0.1 + 0.5 * r2.x, 0.95 - 0.5 * r2.x);
+        P = vec4(f.x + a.x * f.J, f.yt + a.y * f.J + 0.004, z, 0.9); float up = L ? 0.35 + 1.15 * r2.y * r2.y : 0.15 + 0.65 * r2.y * r2.y; V.xyz = vec3(f.v * 0.75 + (L ? 0.9 * r2.z : 0.5 * r2.z - 0.1) * sg, up * sg, (r3.x - 0.5) * 0.9 * sg); V.w = mix(0.0005, 0.0024, pow(r3.y, 3.5));
+      }
+    }
   } else {
     vec3 r = hash3(c + ivec2(uFrame * 7, 0), uFrame), r2 = hash3(c + ivec2(0, uFrame * 5), uFrame + 9);
     vec2 uv = vec2(mix(0.115, 1.0, r.x), r.y); vec4 s = textureLod(tState, uv, 0.0);

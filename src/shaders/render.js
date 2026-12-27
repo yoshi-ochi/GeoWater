@@ -1,4 +1,5 @@
 import { COMMON, NOISE } from './common.js';
+import { BREAKER_FN, BREAKER_SURF } from './breaker.js';
 
 export const SKY_FN = /* glsl */`
 // 空は半球を立体射影した 1 枚のテクスチャ。mip をぼけとして使う
@@ -183,24 +184,45 @@ vec3 throughWater(vec3 o, vec3 r, float h, out float path, out vec2 hit, out boo
 }
 `;
 
-// ---- 1) 位置だけを書く ----
-export const GBUF_VS = COMMON + /* glsl */`
-in vec3 position; in float aFace; uniform mat4 uMVP; uniform sampler2D tSurf; uniform float uBase;
-out vec4 vP;
+// ---- 1) 位置・向き・巻き込みの情報を書く ----
+export const GBUF_VS = COMMON + BREAKER_FN + /* glsl */`
+in vec3 position; in float aFace; uniform mat4 uMVP; uniform sampler2D tSurf, tFoamTex; uniform float uBase, uTime;
+out vec4 vP; out vec4 vN; out vec3 vI; ` + BREAKER_SURF + /* glsl */`
 void main() {
-  vec3 p = position; float top = textureLod(tSurf, toUV(p.xz), 0.0).w; p.y = aFace < 0.5 ? top : mix(uBase, top, position.y);
-  vP = vec4(p, aFace + 1.0); gl_Position = uMVP * vec4(p, 1.0);
+  vec3 p = position; float top = etaAt(p.xz); vN = vec4(0.0, 1.0, 0.0, p.x); vI = vec3(0.0, 0.0, 1.0); vP = vec4(p, aFace + 1.0);
+  if (aFace < 0.5) {
+    p = curlPos(position.xz, top, vI);
+    if (vI.x > 0.002) { vec3 t; vec2 a = position.xz; float h = 0.0035; vec3 u = curlPos(a + vec2(h, 0.0), etaAt(a + vec2(h, 0.0)), t) - curlPos(a - vec2(h, 0.0), etaAt(a - vec2(h, 0.0)), t), v = curlPos(a + vec2(0.0, 0.006), etaAt(a + vec2(0.0, 0.006)), t) - curlPos(a - vec2(0.0, 0.006), etaAt(a - vec2(0.0, 0.006)), t); vN.xyz = normalize(cross(v, u) + 1e-9); vN.w = p.x; }
+  } else {
+    // 断面: 巻き込みの分だけ上端を持ち上げ、画素ごとに水の内側かを判定する
+    if (aFace > 2.5) for (int s = 0; s < 2; s++) { Front f = getFront(s, p.z); float q = curlQ(f, p.x); if (f.w > 0.01 && q > -0.03 && q < 1.03) { top = max(top, f.yt + (f.yc - f.yt) * 1.25); vI.x = 1.0; } }
+    p.y = mix(uBase, top, position.y);
+  }
+  vP.xyz = p; gl_Position = uMVP * vec4(p, 1.0);
 }`;
-export const GBUF_FS = COMMON + /* glsl */`
-in vec4 vP; out vec4 outColor; void main() { outColor = vP; }`;
+export const GBUF_FS = COMMON + BREAKER_FN + /* glsl */`
+in vec4 vP; in vec4 vN; in vec3 vI; layout(location=0) out vec4 outP; layout(location=1) out vec4 outN; uniform sampler2D tSurf, tFoamTex; uniform float uTime; uniform vec3 uCam;` + BREAKER_SURF + /* glsl */`
+void main() {
+  bool cut_ = false;
+  if (vP.w > 3.5 && vI.x > 0.0) {
+    // 真上へたどって水面を横切る回数が奇数なら水の中
+    float n = 0.0; bool any_ = false; vec3 t;
+    for (int s = 0; s < 2; s++) { Front f = getFront(s, vP.z); if (f.w < 0.01) continue; float len = CURL_LEN * f.J, x0 = f.x - CURL_BACK * f.J; if (vP.x < x0 || vP.x > x0 + len || any_) continue; any_ = true;
+      vec2 a = vec2(x0, etaAt(vec2(x0, vP.z))); for (int i = 1; i <= 56; i++) { float x = x0 + len * float(i) / 56.0; vec3 C = curlPos(vec2(x, vP.z), etaAt(vec2(x, vP.z)), t); if ((a.x > vP.x) != (C.x > vP.x)) { float y = mix(a.y, C.y, (vP.x - a.x) / (C.x - a.x)); if (y > vP.y) n += 1.0; } a = C.xy; } }
+    if (any_ ? mod(n, 2.0) < 0.5 : vP.y > etaAt(vP.xz)) discard; cut_ = any_;
+  }
+  vec3 Ng = vN.xyz / max(length(vN.xyz), 1e-4); if (vI.x > 0.002 && vP.w < 1.5) { vec3 fn = cross(dFdx(vP.xyz), dFdy(vP.xyz)); fn /= max(length(fn), 1e-12); vec3 tc = normalize(uCam - vP.xyz); if (dot(fn, tc) < 0.0) fn = -fn; if (dot(Ng, tc) < 0.0) Ng = -Ng; Ng = normalize(mix(fn, Ng, smoothstep(0.0, 0.5, dot(Ng, fn)))); } // 折れ目では面そのものの向きを使う
+  outP = vP.w < 1.5 ? vec4(vP.xyz, 1.0 + 0.45 * vI.x) : vP + vec4(0.0, 0.0, 0.0, cut_ ? 0.3 : 0.0); outN = vec4(Ng.xz, vN.w, sat(vI.y) * 0.98 + floor(clamp(vI.z, 0.0, 0.5) * 1000.0)); if (Ng.y < 0.0) outN.x += 4.0;
+}`;
 
 // ---- 2) 1 画素 1 回だけ陰影を計算(上面と側壁は別プログラム) ----
 export const SHADE_FS = COMMON + NOISE + SCENE_FN + /* glsl */`
-in vec2 vUv; out vec4 outColor; uniform sampler2D tPos; uniform float uPixel;
-vec3 shadeSurface(vec3 vPos, vec3 Nf, float nvar) {
-  vec2 p = vPos.xz, uv = toUV(p);
-  vec4 s = textureLod(tSurf, uv, 0.0); float h = s.z;
-  vec4 F = textureLod(tFoam, uv, 0.0); vec4 G = textureLod(tGround, uv, 0.0); vec4 bl = textureLod(tBedL, uv, lodM(512.0));
+in vec2 vUv; out vec4 outColor; uniform sampler2D tPos, tNrm; uniform float uPixel;
+// cw = 巻き込みの割合, cn = その面の向き, ci = (白さ, 厚み)
+vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
+  vec2 uv = toUV(p);
+  vec4 s = textureLod(tSurf, uv, 0.0); float h = mix(s.z, max(s.z, ci.y), cw);
+  vec4 F = textureLod(tFoam, uv, 0.0); if (cw > 0.0) F.x = max(F.x * (1.0 - 0.6 * cw), ci.x); F.x *= 1.0 - 0.58 * sat(F.w * 1.5) * (1.0 - cw); vec4 G = textureLod(tGround, uv, 0.0); vec4 bl = textureLod(tBedL, uv, lodM(512.0));
   vec3 V = normalize(uCam - vPos);
   // ---- ぬれと水膜は別々に扱う(暗化は長く、照りは水膜がある間だけ) ----
   vec4 dt = DET(p * 4.0, 4.0);
@@ -210,6 +232,9 @@ vec3 shadeSurface(vec3 vPos, vec3 Nf, float nvar) {
   bool bare = cover < 0.999 || h < 0.004; Mat m; m.albedo = vec3(0.0); m.n = vec3(0.0, 1.0, 0.0); m.rough = 1.0; if (bare) m = groundMat(p, uv, max(wetSoft, cover), -1.0);
   vec3 Nw = normalize(vec3(-s.x, 1.0, -s.y));
   if (h < 0.004) Nw = normalize(mix(m.n, Nw, smoothstep(0.0, 0.0022, h) * 0.75 + 0.25));
+  if (cw > 0.0) { // 巻き込む面では計算した向きに、細かなさざ波だけを足す
+    vec2 rq = abs(cn.x) > abs(cn.y) ? vec2(vPos.y - uTime * 0.25, p.y) : vec2(vPos.x, p.y); vec4 r = textureLod(tFoamTex, rq * 1.5, 3.5), r2 = textureLod(tFoamTex, (rq + vec2(0.004, 0.0)) * 1.5, 3.5), r3 = textureLod(tFoamTex, (rq + vec2(0.0, 0.004)) * 1.5, 3.5); vec3 c2 = normalize(cn + vec3(r.w - r2.w, 0.0, r.w - r3.w) * 0.9); if (dot(c2, V) < 0.0) c2 = -c2; Nw = normalize(mix(Nw, c2, smoothstep(0.0, 0.35, cw)));
+  }
   float nv = dot(Nw, V); if (nv < 0.03) { Nw = normalize(Nw + V * (0.03 - nv)); nv = 0.03; }
 
   // ---- 乾いた面 / 湿った面 ----
@@ -226,7 +251,7 @@ vec3 shadeSurface(vec3 vPos, vec3 Nf, float nvar) {
   if (cover > 0.001) {
     vec3 R = refract(-V, Nw, 1.0 / 1.34);
     vec3 under;
-    if (h > 0.0025) {
+    if (cw > 0.35) under = vec3(0.0); else if (h > 0.0025) {
       under = throughWater(vPos, R, h, path, hit, esc);
       if (esc) under = uScatter * 0.6;
     } else under = m.albedo * (uSunColor * ndl * bl.x + irr) * 0.96;
@@ -238,27 +263,34 @@ vec3 shadeSurface(vec3 vPos, vec3 Nf, float nvar) {
     vec3 sc = uScatter * amb * (1.0 - T);
     float o1 = 1.0 - exp(-sd), o2 = 1.0 - exp(-bd);
     under = under * T + sc; under = mix(under, silt * amb * 0.80, o1 * 0.80); under = mix(under, vec3(0.56, 0.635, 0.635) * amb * 0.84, o2 * 0.86);
+    float cs = uScene == 0 ? max(cw, 0.30 * smoothstep(0.22, 0.60, length(s.xy)) * smoothstep(0.015, 0.045, h)) : cw; // 立ち上がった波の面も、底より水の色が見える
+    if (cs > 0.02) { // 水脈: 向こう側の空や底の色が厚みに応じて透け、日が当たると内から光る
+      float th = min(ci.y, 0.075) * 1.4 / max(nv, 0.45); vec3 dn = (uScene == 0 ? vec3(0.300, 0.250, 0.180) : vec3(0.120, 0.120, 0.095)) * amb * 0.62, bg = mix(dn, skyL(normalize(R + vec3(0.0, 1e-3, 0.0)), 4.5) * 0.85, smoothstep(-0.25, 0.30, R.y));
+      vec3 Tc = exp(-uAbsorb * th * 1.3); float back = pow(max(dot(-V, uSun), 0.0), 3.0) * smoothstep(0.12, 0.01, ci.y);
+      vec3 cu = bg * Tc + mix(uScatter * 0.9 + vec3(0.020, 0.030, 0.024), silt * 0.55, sat(F.z * 0.8)) * (uScene == 0 ? 1.0 : 0.62) * amb * (1.0 - exp(-th * 3.6)) + uSunColor * back * vec3(0.10, 0.17, 0.14); under = mix(under, cu, smoothstep(0.02, 0.35, cs)); path = mix(path, th, cw);
+    }
     // 水面反射と太陽のきらめき
     float var = min(nvar * (uScene == 1 ? 0.55 : 0.30), uScene == 1 ? 0.30 : 0.10); float thin = smoothstep(0.0035, 0.0006, h); // 薄い膜は粒の凹凸を拾ってにじむ
-    float rough = sqrt(sq(0.055) + var); float fr = fresnelW(nv);
-    vec3 rr = reflect(-V, Nw); rr.y = abs(rr.y) + 0.01; vec3 sky = skyL(rr, clamp(1.2 + rough * 9.0, 0.0, 5.0));
+    float rough = sqrt(sq(0.055) + var + 0.020 * cw); float fr = fresnelW(nv);
+    vec3 rr = reflect(-V, Nw); float dk = cw * smoothstep(0.15, -0.45, rr.y); rr.y = abs(rr.y) + 0.01; vec3 sky = skyL(rr, clamp(1.2 + rough * 9.0, 0.0, 5.0));
     if (uScene == 1 && fr > 0.022) sky = rockReflect(vPos + vec3(0, 0.002, 0), normalize(rr), sky);
+    sky = mix(sky, uScatter * 2.2 * amb + (uScene == 0 ? vec3(0.13, 0.105, 0.075) : vec3(0.05)) * amb, dk); // 筒の内側は空ではなく水と底を映す
     vec3 H = normalize(V + uSun); float nl = max(dot(Nw, uSun), 0.0);
     float a2 = rough * rough + 0.0012 + thin * (uScene == 1 ? 0.07 : 0.05); float spec = ggx(max(dot(Nw, H), 0.0), a2) * smithV(nl, nv, a2) * nl * fresnelW(max(dot(V, H), 0.0));
-    vec3 water = under * (1.0 - fr) + sky * fr + uSunColor * spec / (1.0 + spec / mix(uScene == 1 ? 1.6 : 2.4, uScene == 1 ? 0.24 : 0.32, thin)) * PI * 0.55 * bl.x;
+    vec3 water = under * (1.0 - fr) + sky * fr + uSunColor * spec / (1.0 + spec / mix(uScene == 1 ? 1.6 : 2.4, uScene == 1 ? 0.24 : 0.32, thin)) * PI * 0.55 * bl.x * (1.0 - 0.75 * cw);
     col = mix(dryC, water, cover);
   }
   // ---- 泡(水面でも、濡れた面に取り残されても同じ扱い) ----
   if (F.x > 0.016) {
-    vec2 sl = s.xy; vec2 KK = textureLod(tFoamK, uv, 0.0).xy; vec4 ft = foamFine(p, vPos.y, uv, sl, KK.y); float fc = foamCover(ft, KK.x, F.x);
+    vec2 sl = s.xy; vec4 r_ = cw > 0.0 ? textureLod(tFoamTex, vec2(vPos.x + 0.3 * vPos.y, p.y + 0.7 * vPos.y) * 1.3 - uTime * vec2(0.5, 0.1), 3.0) : vec4(0.5); vec2 KK = textureLod(tFoamK, uv, 0.0).xy; if (cw > 0.0) { KK = vec2(max(KK.x * (1.0 - 0.5 * cw), ci.x * mix(1.0, 0.62 + 0.62 * r_.w, 0.85)), max(KK.y, cw)); sl = mix(sl, -Nw.xz / max(abs(Nw.y), 0.12), smoothstep(0.0, 0.3, cw)); } vec4 ft = foamFine(p, vPos.y, uv, sl, KK.y); float fc = foamCover(ft, KK.x, F.x);
     if (fc > 0.004) {
       // 太陽側へ少しずらした高さとの差で、泡の盛り上がりに陰影をつける
       vec2 so = normalize(uSun.xz) * 0.0045, u2 = toUV(p + so); float hA = foamHeight(ft, KK.x, F.x);
-      float hB = foamHeight(foamFine(p + so, vPos.y, u2, sl, KK.y), textureLod(tFoamK, u2, 0.0).x, textureLod(tFoam, u2, 0.0).x);
+      float hB = foamHeight(foamFine(p + so, vPos.y, u2, sl, KK.y), mix(textureLod(tFoamK, u2, 0.0).x, KK.x, cw), mix(textureLod(tFoam, u2, 0.0).x * (1.0 - 0.58 * sat(F.w * 1.5) * (1.0 - cw)), F.x, cw));
       float lit = clamp(1.0 + (hA - hB) * 1.35, 0.50, 1.30); float th = smoothstep(0.35, 1.0, KK.x) * smoothstep(0.10, 0.80, F.x);
       vec3 alb = mix(vec3(0.335, 0.360, 0.365), vec3(0.490, 0.505, 0.500), th) * (0.66 + 0.30 * ft.w + 0.16 * ft.z + 0.12 * (1.0 - ft.y));
       alb *= 1.0 - 0.40 * smoothstep(0.80, 0.97, ft.z) * smoothstep(0.62, 0.45, ft.w); // はじけた気泡の穴
-      if (uScene == 0) alb *= vec3(0.975, 0.970, 0.940);
+      if (uScene == 0) alb *= mix(vec3(0.90, 0.955, 0.985), vec3(0.955, 0.970, 0.965), th);
       float wrap = max((dot(Nw, uSun) + 0.35) / 1.35, 0.0);
       vec3 fcol = alb * (uSunColor * wrap * lit * mix(textureLod(tBedL, uv, 4.0).x, 1.0, 0.30) + irradiance(Nw) * mix(lit, 1.0, 0.45) * mix(bl.y, 1.0, 0.4));
       fcol += skyL(reflect(-V, Nw), 4.5) * 0.04;
@@ -275,17 +307,19 @@ vec3 shadeSurface(vec3 vPos, vec3 Nf, float nvar) {
 }
 void main() {
   vec4 P = texelFetch(tPos, ivec2(gl_FragCoord.xy), 0);
-  vec4 s = textureLod(tSurf, toUV(P.xz), 0.0); vec3 n = normalize(vec3(-s.x, 1.0, -s.y)); vec3 dn = fwidth(n); float nvar = dot(dn, dn);
+  vec4 Q = texelFetch(tNrm, ivec2(gl_FragCoord.xy), 0); vec2 p0 = vec2(Q.z, P.z); float cw = sat((P.w - 1.0) / 0.45), sg = Q.x > 2.0 ? -1.0 : 1.0; Q.x -= Q.x > 2.0 ? 4.0 : 0.0; vec3 cn = vec3(Q.x, sg * sqrt(max(1.0 - dot(Q.xy, Q.xy), 0.0)), Q.y);
+  vec4 s = textureLod(tSurf, toUV(p0), 0.0); vec3 n = normalize(mix(vec3(-s.x, 1.0, -s.y), cn, cw)); vec3 dn = fwidth(n); float nvar = dot(dn, dn) + 0.05 * cw;
   if (P.w < 0.5 || P.w > 1.5) discard;
   vec3 v = uCam - P.xyz; float dist = length(v); gPx = dist * uPixel / sqrt(clamp(abs(v.y / dist), 0.12, 1.0));
-  outColor = vec4(grade(shadeSurface(P.xyz, n, nvar)), 1.0);
+  outColor = vec4(grade(shadeSurface(P.xyz, p0, nvar, cw < 0.01 ? 0.0 : cw, cn, vec2(fract(Q.w) / 0.98, floor(Q.w) * 0.001))), 1.0);
 }`;
 export const SHADE_WALL_FS = COMMON + NOISE + SCENE_FN + /* glsl */`
 in vec2 vUv; out vec4 outColor; uniform sampler2D tPos; uniform float uPixel;
-vec3 shadeWall(vec3 vPos, vec3 vN) {
+vec3 shadeWall(vec3 vPos, vec3 vN, bool curl) {
   vec2 uv = toUV(vPos.xz); vec4 s = textureLod(tSurf, uv, 0.0); float b = bedH(vPos.xz);
   vec3 V = normalize(uCam - vPos); vec2 q = vec2(abs(vN.x) > 0.5 ? vPos.z : vPos.x, vPos.y);
   vec3 col; float ndl = max(dot(vN, uSun), 0.0); vec3 irr = irradiance(normalize(vN + vec3(0, 0.25, 0)));
+  if (curl && vPos.y > b + 0.002) s.z = max(s.z, 0.03);
   if (vPos.y > b && s.z > 0.0015) {
     vec3 R = refract(-V, vN, 1.0 / 1.34); float path; vec2 hit; bool esc;
     vec3 under = throughWater(vPos, R, 0.0, path, hit, esc);
@@ -297,7 +331,7 @@ vec3 shadeWall(vec3 vPos, vec3 vN) {
     if (uScene == 0) col = mix(col, vec3(0.40, 0.325, 0.225) * amb * 0.8, (1.0 - exp(-F.z * 16.0 * path)) * 0.7);
     float f = fresnelW(max(dot(vN, V), 0.02)); col = mix(col, skyL(reflect(-V, vN), 5.0), f);
     // 水面のふち
-    float rim = smoothstep(0.0045, 0.0, s.w - vPos.y); col = mix(col, skyL(vec3(vN.x, 0.8, vN.z), 5.0) * 0.8, rim * 0.55);
+    float rim = smoothstep(0.0045, 0.0, abs(s.w - vPos.y)); col = mix(col, skyL(vec3(vN.x, 0.8, vN.z), 5.0) * 0.8, rim * 0.55);
   } else {
     float dep = b - vPos.y; vec4 d = DET(q * 4.0, 4.0), d2 = DET(q.yx * 0.9 + 0.3, 0.9); vec3 a;
     float g = textureLod(tGround, uv, 0.0).x;
@@ -323,7 +357,7 @@ void main() {
   vec4 P = texelFetch(tPos, ivec2(gl_FragCoord.xy), 0); if (P.w < 1.5) discard;
   vec3 v = uCam - P.xyz; float dist = length(v); vec3 fn = P.w < 2.5 ? vec3(1,0,0) : P.w < 3.5 ? vec3(-1,0,0) : P.w < 4.5 ? vec3(0,0,1) : vec3(0,0,-1);
   gPx = dist * uPixel / sqrt(clamp(abs(dot(fn, v / dist)), 0.12, 1.0));
-  outColor = vec4(grade(shadeWall(P.xyz, fn)), 1.0);
+  outColor = vec4(grade(shadeWall(P.xyz, fn, fract(P.w) > 0.2 && fract(P.w) < 0.4)), 1.0);
 }`;
 
 // ---- 3) 埋め込み先の画面へ合成(輪郭のアンチエイリアスと奥行き付き) ----
