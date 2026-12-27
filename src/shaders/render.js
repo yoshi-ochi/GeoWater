@@ -224,6 +224,8 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
   float op = 0.0; vec3 fcol = vec3(0.0); if (fm.g > 0.01) {
     vec2 px = exp2(ml) / vec2(textureSize(tMap, 0)), wd = 2.0 * px * DOM_SIZE; float den = textureLod(tMap, uv, max(3.6, ml)).g, low = textureLod(tMap, uv, max(2.5, ml)).r;
     vec2 gb = vec2(textureLod(tMap, uv + vec2(px.x, 0.0), ml).r - textureLod(tMap, uv - vec2(px.x, 0.0), ml).r, textureLod(tMap, uv + vec2(0.0, px.y), ml).r - textureLod(tMap, uv - vec2(0.0, px.y), ml).r) / wd * 0.0021;
+    // 接写: 流れに乗る細かな気泡。地図の解像度より小さい粒を補う
+    float fin = smoothstep(0.0011, 0.0005, gPx), bub = 0.5; if (fin > 0.0) { vec4 fu = textureLod(tFlowUV, uv, 0.0); float k = abs(2.0 * fract(uTime / CYC) - 1.0), lf = lodM(3.2 * float(textureSize(tFoamTex, 0).x)); vec2 q0 = (p - fu.xy) * 3.2, q1 = (p - fu.zw) * 3.2 + 0.37, o = vec2(0.0018 * 3.2, 0.0); float b0 = mix(textureLod(tFoamTex, q0, lf).z, textureLod(tFoamTex, q1, lf).z, k), bx = mix(textureLod(tFoamTex, q0 + o, lf).z, textureLod(tFoamTex, q1 + o, lf).z, k), by = mix(textureLod(tFoamTex, q0 + o.yx, lf).z, textureLod(tFoamTex, q1 + o.yx, lf).z, k); bub = b0; gb += vec2(bx - b0, by - b0) * 0.55 * fin; fm.g *= mix(1.0, smoothstep(0.10, 0.55, fm.g + 0.45 * b0), fin); fm.r += (b0 - 0.4) * 0.35 * fin; }
     vec3 nf = normalize(Nw - vec3(gb.x, 0.0, gb.y) * 1.0); float thick = smoothstep(0.30, 0.90, den), fresh = fm.b / max(fm.g, 0.05);
     float wrap = max((dot(nf, uSun) + 0.45) / 1.45, 0.0), back = pow(max(dot(-V, uSun), 0.0), 2.0); float cav = mix(0.58, 1.0, smoothstep(-0.20, 0.25, fm.r - low * 0.85));
     vec3 alb = mix(vec3(0.42, 0.455, 0.465), vec3(0.655, 0.665, 0.655), thick * (0.6 + 0.4 * fresh));
@@ -258,7 +260,7 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
     vec3 sc = uScatter * amb * (1.0 - T);
     float o1 = 1.0 - exp(-sd), o2 = 1.0 - exp(-bd);
     under = under * T + sc; under = mix(under, silt * amb * 0.80, o1 * 0.80); under = mix(under, vec3(0.56, 0.635, 0.635) * amb * 0.84, o2 * 0.86);
-    float up = smoothstep(0.015, 0.10, vPos.y - uSea) * smoothstep(0.02, 0.06, h); float cs = max(cw, (uScene == 0 ? 0.75 : 0.38) * smoothstep(0.12, 0.50, length(s.xy)) * smoothstep(0.015, 0.045, h) * (0.35 + 0.65 * up)); // 立ち上がった波の面も、底より水の色が見える
+    float up = smoothstep(0.015, 0.10, vPos.y - uSea) * (uScene == 0 ? smoothstep(0.050, 0.115, h) : smoothstep(0.02, 0.06, h)); float cs = max(cw, (uScene == 0 ? 0.75 : 0.38) * smoothstep(0.12, 0.50, length(s.xy)) * (uScene == 0 ? smoothstep(0.045, 0.10, h) : smoothstep(0.015, 0.045, h)) * (0.35 + 0.65 * up)); // 立ち上がった波の面も、底より水の色が見える
     if (cs > 0.02) { // 水脈: 向こう側の空や底の色が厚みに応じて透け、日が当たると内から光る
       float th = min(ci.y, 0.075) * 1.4 / max(nv, 0.45); vec3 dn = (uScene == 0 ? vec3(0.300, 0.250, 0.180) : vec3(0.120, 0.120, 0.095)) * amb * 0.62, bg = mix(dn, skyL(normalize(R + vec3(0.0, 1e-3, 0.0)), 4.5) * 0.85, smoothstep(-0.25, 0.30, R.y));
       vec3 Tc = exp(-uAbsorb * th * 1.3); float back = pow(max(dot(-V, uSun), 0.0), 3.0) * smoothstep(0.12, 0.01, ci.y);
