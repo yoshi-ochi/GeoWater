@@ -206,7 +206,7 @@ void main() {
   float cf = 0.0; for (int i = 0; i < 2; i++) { Front f = getFront(i, wp.y); if (f.x > 1.2 || f.J < 0.008) continue; float q = curlQ(f, wp.x), nr = smoothstep(-0.15, 0.1, q) * smoothstep(1.2, 0.95, q); brk *= mix(1.0, 0.3 * smoothstep(1.0, 1.6, f.e), nr * f.w); if (q > 0.0 && q < 1.0) cf = max(cf, curlFoam(f, q, 0.0) * f.w * smoothstep(0.018, 0.055, f.J)); }
   float shear = smoothstep(14.0, 45.0, abs(curl)) * smoothstep(0.25, 0.8, sp) * deep;
   vec4 b = textureLod(tBedN, vUv, 3.0); float sb = length(b.xy), un = dot(u, b.xy) / max(sb, 0.35); // 斜面へ突き当たる速さ
-  float imp = uScene == 1 ? smoothstep(0.22, 0.75, un) * smoothstep(0.45, 1.3, sb) * smoothstep(0.003, 0.016, s.x) * smoothstep(0.5, 7.0, -div) : 0.0;
+  float imp = uScene == 1 ? smoothstep(0.16, 0.60, un) * smoothstep(0.35, 1.0, sb) * smoothstep(0.003, 0.016, s.x) * smoothstep(0.2, 4.0, -div) : 0.0;
   float fall = uScene == 1 ? smoothstep(0.5, 1.3, sp) * smoothstep(0.35, 1.0, steep) * smoothstep(0.002, 0.008, s.x) * step(0.0, -un) : 0.0;
   float dryN = 1.0 - smoothstep(0.0, 8e-4, min(min(w.x, ea.x), min(so.x, no.x))), edge = dryN * smoothstep(0.05, 0.30, dot(u, -normalize(vec2(ea.x - w.x, no.x - so.x) + 1e-6))) * smoothstep(3e-4, 2e-3, s.x);
   F.x = F.x * exp(-uDt / 0.95); F.x += (1.0 - F.x) * (1.0 - exp(-uDt * (cf * 14.0 + brk * 10.0 + imp * 14.0 + fall * 5.0 + shear * 3.0)));
@@ -214,7 +214,7 @@ void main() {
   float stir = smoothstep(0.35, 1.1, sp) * smoothstep(0.0015, 0.006, s.x) + 2.5 * brk + 1.5 * cf; F.z = min(F.z * exp(-uDt / 1.6) + stir * uSilt * uDt * (1.0 - F.z), 1.0); if (s.x < 2e-5) F.xyz = vec3(0.0);
   float var = 0.25 + 1.5 * textureLod(tFoamTex, wp * 0.5 + vec2(0.07, 0.0) * floor(uTime * 0.5), 5.0).w * smoothstep(0.35, 0.6, textureLod(tFoamTex, wp * 0.5 + vec2(0.07, 0.0) * floor(uTime * 0.5), 5.0).w);
   outF = vec4(F.xyz, 1.0); outU = clamp(U, -4.0, 4.0);
-  outK = vec4((brk * 16.0 + shear * 1.5 + fall * 6.0 + imp * 26.0) * var + edge * (uScene == 0 ? 7.0 : 2.5) + F.y * F.y * (uScene == 1 ? 5.5 : 1.6) * deep, imp * 34.0 + fall * 2.0 + brk * (uScene == 1 ? 5.0 : 2.0), min(0.35 + 1.25 * max(un, 0.0) + 0.30 * sp, 2.9), min(abs(div) + abs(curl), 60.0));
+  outK = vec4((brk * 16.0 + shear * 1.5 + fall * 6.0 + imp * 26.0) * var + edge * (uScene == 0 ? 7.0 : 2.5) + F.y * F.y * (uScene == 1 ? 5.5 : 1.6) * deep, imp * 60.0 + fall * 2.0 + brk * (uScene == 1 ? 5.0 : 2.0), min(0.50 + 2.30 * max(un, 0.0) + 0.25 * sp, 3.1), min(abs(div) + abs(curl), 60.0));
 }`;
 
 // 基質の含水。G = (間隙飽和度, 表面のぬれ, -, -)

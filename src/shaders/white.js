@@ -7,7 +7,7 @@ const KIND = /* glsl */`
 #define SPRAY 1
 #define FOAM 2
 #define WET 4
-float dropR(float s) { return 0.00055 * pow(1.0 - 0.985 * s, -0.44); } // 粒径はべき則。小さいほど多い
+float dropR(float s) { return 0.00046 * pow(1.0 - 0.985 * s, -0.40); } // 粒径はべき則。小さいほど多い
 float raftR(float s) { return mix(0.0034, 0.0072, s * s); }
 `;
 
@@ -73,16 +73,18 @@ void main() {
         vec2 a = curveAt(q, f.e, f.P); vec3 jt = jetAt(a, f.e, f.P); float ps = wh * uSpray * 0.42 * (0.25 + 1.3 * lump) * smoothstep(7.0, 1.2, f.e), pf = wh * uFoamGain * 0.75;
         if (r.z < ps) {
           vec2 a2 = curveAt(q + 0.01, f.e, f.P); vec2 tg = a2 - a, nn = normalize(vec2(-tg.y, tg.x) + 1e-5); float k = r2.x * r2.x;
-          P = vec4(f.x + a.x * f.J, f.yt + a.y * (f.yc - f.yt), z, 1.4); P.xy += nn * 0.004; V.xyz = vec3(f.v + jt.x * sg, jt.y * sg, 0.0); V.xy += nn * sg * (0.10 + 0.85 * k * (0.4 + lump)); V.xyz += (r3 - 0.5) * vec3(0.55, 0.45, 0.75) * sg; V.y += sg * 0.25 * lump * r2.z; V.w = float(SPRAY) + 0.98 * r2.y;
+          P = vec4(f.x + a.x * f.J, f.yt + a.y * (f.yc - f.yt), z, 2.0); P.xy += nn * 0.004; V.xyz = vec3(f.v + jt.x * sg, jt.y * sg, 0.0); V.xy += nn * sg * (0.10 + 0.85 * k * (0.4 + lump)); vec3 jt2 = hash3(ivec2(floor(vec2(q * 26.0, z * 30.0))), int(floor(uTime * 16.0 + r3.z * 0.3))) - 0.5; V.xyz += (jt2 * vec3(0.55, 0.60, 0.85) * (0.3 + 0.7 * r3.x) + (r3 - 0.5) * 0.16) * sg; V.y += sg * 0.25 * lump * r2.z; V.w = float(SPRAY) + 0.98 * r2.y;
         } else if (r.z < ps + pf) {
           float x0 = f.x + (q * CURL_LEN - CURL_BACK) * f.J; P = vec4(x0, 0.0, z, uFoamLife * (0.25 - 0.85 * log(1.0 - 0.96 * r2.x))); V = vec4(f.v, 0.001, 0.0, float(FOAM) + 0.98 * r2.y);
         }
       }
     } else { // 岩への衝突、段波、遡上の先端、浮いてきた気泡
-      vec2 uv = r.xy; uv.x = mix(0.06, 1.0, uv.x); vec4 K = textureLod(tFoamK, uv, 0.0); for (int i = 0; i < 3 && r.z >= K.y * uSpray * uDt; i++) { vec2 u2 = fract(uv + vec2(0.7549, 0.5698) * float(i + 1)); u2.x = mix(0.06, 1.0, u2.x); vec4 K2 = textureLod(tFoamK, u2, 0.0); if (K2.y > K.y) { K = K2; uv = u2; } } vec2 p = toWorld(uv);
+      vec2 uv = r.xy; uv.x = mix(0.06, 1.0, uv.x); vec4 K = textureLod(tFoamK, uv, 0.0); for (int i = 0; i < 7 && r.z >= K.y * uSpray * uDt; i++) { vec2 u2 = fract(uv + vec2(0.7549, 0.5698) * float(i + 1)); u2.x = mix(0.06, 1.0, u2.x); vec4 K2 = textureLod(tFoamK, u2, 0.0); if (K2.y > K.y) { K = K2; uv = u2; } } vec2 p = toWorld(uv);
       if (r.z < K.y * uSpray * uDt) {
         vec4 q = textureLod(tState, uv, 0.0), b = textureLod(tBedN, uv, 1.0); vec2 u = vel(q); vec3 n = normalize(vec3(-b.x, 1.0, -b.y)); vec4 ed = textureLod(tEddy, p * 2.2 + uTime * 0.12, 1.5); float fin = pow(sat(0.55 + 0.75 * ed.x), 2.0), k = r2.x;
-        P = vec4(p.x, textureLod(tSurf, uv, 0.0).w + 0.004, p.y, 2.0); V.xyz = vec3(u.x, 0.0, u.y) * 0.45 + n * 0.35 * K.z * r3.x + vec3(0.0, K.z * (0.20 + 0.85 * fin * k), 0.0) + (r3 - 0.5) * 0.45 * K.z; V.w = float(SPRAY) + 0.98 * r2.y;
+        P = vec4(p.x, textureLod(tSurf, uv, 0.0).w + 0.004, p.y, 2.0); // 水の筋ごとに向きと勢いをそろえる。筋の中は速さだけが違うので、根元から先へ連なって伸びてからちぎれる
+        ivec2 id = ivec2(floor(p * 34.0)); int tk = int(floor(uTime * 14.0 + hash3(id, 5).x)); vec3 j1 = hash3(id, tk), j2 = hash3(id + 911, tk); float pw = pow(j1.x, 1.4) * (0.50 + 0.75 * fin), al = 0.12 + 0.88 * pow(k, 1.6); if (j2.y < 0.30) { outP = vec4(0.0); outV = vec4(0.0); return; }
+        V.xyz = vec3(u.x, 0.0, u.y) * 0.42 + (n * 0.30 * j2.x + vec3(j1.y - 0.5, 0.0, j1.z - 0.5) * 0.62) * K.z * al * (0.4 + pw) + vec3(0.0, K.z * (0.22 + 0.95 * pw) * al, 0.0) + (r3 - 0.5) * 0.07 * K.z; V.w = float(SPRAY) + 0.98 * r2.y;
       } else if (r2.z < K.x * uFoamGain * uDt) { P = vec4(p.x, 0.0, p.y, uFoamLife * (0.2 - 0.8 * log(1.0 - 0.96 * r2.x))); V = vec4(vel(textureLod(tState, uv, 0.0)), 0.0, float(FOAM) + 0.98 * r2.y); V = vec4(V.x, 0.001, V.y, V.w); }
     }
   }

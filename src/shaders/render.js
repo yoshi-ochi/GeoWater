@@ -364,20 +364,23 @@ void main() {
 
 // ---- 飛沫: 点として描き、速さの分だけ伸ばす。色と濃さを足し合わせ、重なりの順によらず合成する ----
 export const SPRAY_VS = COMMON + KIND + PT + /* glsl */`uniform sampler2D tSurf, tFoam; uniform mat4 uMVP; uniform vec3 uCam, uSun; uniform vec2 uRes; uniform float uPixel;
-flat out vec4 vS; flat out vec4 vC; flat out float vD;
+flat out vec4 vS; flat out vec4 vC; flat out vec3 vD;
 void main() {
   ivec2 c = cell(); vec4 P = texelFetch(tPos, c, 0); vec4 V = texelFetch(tVel, c, 0); if (P.w <= 0.0 || int(V.w) != SPRAY) CULL
   float s = fract(V.w) / 0.98, r = dropR(s); vec4 a = uMVP * vec4(P.xyz, 1.0), b = uMVP * vec4(P.xyz - V.xyz * 0.0030, 1.0); if (a.w < 0.02) CULL
-  vec2 pa = a.xy / a.w * uRes * 0.5, pb = b.xy / b.w * uRes * 0.5, d = pa - pb; float l = length(d), dist = length(uCam - P.xyz), R = r / (dist * uPixel), R1 = max(R, 0.62);
-  vS = vec4(l > 0.01 ? d / l : vec2(1.0, 0.0), min(l, 9.0 + 2.0 * R1) * 0.5, R1); vD = dist; float half_ = vS.z + R1 + 0.7;
+  vec2 pa = a.xy / a.w * uRes * 0.5, pb = b.xy / b.w * uRes * 0.5, d = pa - pb; float l = length(d), dist = length(uCam - P.xyz), R = r * mix(1.6, 0.85, smoothstep(0.0007, 0.0022, r)) / (dist * uPixel), R1 = max(R, 0.62);
+  vS = vec4(l > 0.01 ? d / l : vec2(1.0, 0.0), min(l, 9.0 + 2.0 * R1) * 0.5, R1); float age = 2.0 - P.w, C = min((0.0022 + 0.026 * min(age, 0.45)) * (0.4 + 1.2 * fract(s * 77.7)) / (dist * uPixel), 11.0); vD = vec3(dist, C, s * 40.0); float half_ = vS.z + R1 + C + 0.7;
   float dep = P.y - textureLod(tSurf, toUV(P.xz), 0.0).w; float ao = mix(0.62, 1.0, smoothstep(0.0, 0.06, dep));
   vC = vec4(ao, min(1.0, R * R / (R1 * R1)) * R1 * 1.9 / (vS.z + R1 * 1.9) , smoothstep(1.6, 3.4, R), s);
   gl_Position = vec4((pa + pb) * 0.5 / (uRes * 0.5) * a.w, a.z, a.w); gl_PointSize = half_ * 2.0;
 }`;
-export const SPRAY_DRAW_FS = COMMON + NOISE + SCENE_FN + /* glsl */`flat in vec4 vS; flat in vec4 vC; flat in float vD; out vec4 outColor; uniform sampler2D tGPos;
+export const SPRAY_DRAW_FS = COMMON + NOISE + SCENE_FN + /* glsl */`flat in vec4 vS; flat in vec4 vC; flat in vec3 vD; out vec4 outColor; uniform sampler2D tGPos;
 void main() {
-  vec4 g = texelFetch(tGPos, ivec2(gl_FragCoord.xy), 0); if (g.w > 0.5 && length(uCam - g.xyz) < vD - 0.004) discard;
-  vec2 q = (gl_PointCoord - 0.5) * vec2(1.0, -1.0) * (vS.z + vS.w + 0.7) * 2.0; float t = dot(q, vS.xy); vec2 e = q - vS.xy * clamp(t, -vS.z, vS.z); float d = length(e) / vS.w; float m = smoothstep(1.0 + 0.5 / vS.w, 1.0 - 0.6 / vS.w, d); if (m < 0.01) discard;
+  vec4 g = texelFetch(tGPos, ivec2(gl_FragCoord.xy), 0); if (g.w > 0.5 && length(uCam - g.xyz) < vD.x - 0.004) discard;
+  vec2 q = (gl_PointCoord - 0.5) * vec2(1.0, -1.0) * (vS.z + vS.w + vD.y + 0.7) * 2.0; float d = 9.0, m = 0.0; vec2 e = vec2(0.0);
+  for (int i = 0; i < 7; i++) { // 1 粒 = いっしょに飛ぶ小滴の群れ。時間とともに広がる
+    float fi = float(i), a = 6.283 * fract(vD.z * (3.17 + fi * 1.93)), rr = i == 0 ? 0.9 : mix(0.22, 0.72, pow(fract(vD.z * (1.7 + fi * 0.61)), 2.0)); vec2 o = i == 0 ? vec2(0.0) : vec2(cos(a), sin(a)) * vD.y * sqrt(fract(vD.z * (5.3 + fi * 2.71))); vec2 k = q - o; vec2 ee = k - vS.xy * clamp(dot(k, vS.xy), -vS.z, vS.z); float R = max(vS.w * rr, 0.5), dd = length(ee) / R, mm = smoothstep(1.0 + 0.5 / R, 1.0 - 0.6 / R, dd) * min(1.0, vS.w * rr / R + 0.15); if (mm > m) { m = mm; d = dd; e = ee * (vS.w / R); }
+  } if (m < 0.01) discard;
   vec3 up = irradiance(vec3(0.0, 1.0, 0.0)); vec3 white = (up * 0.62 + uSunColor * 0.40) * vC.x * 0.80; // 細かい粒: 光を散らして白っぽい
   vec2 n = e / vS.w; float rim = smoothstep(0.45, 1.0, d); vec3 clear = mix(up * vec3(0.52, 0.58, 0.57), up * vec3(0.95, 1.0, 1.02), smoothstep(-0.7, 0.7, -n.y)) * mix(1.0, 0.62, rim) + uSunColor * 0.75 * smoothstep(0.42, 0.10, length(n - vec2(0.30, 0.38))); // 大きい粒: 上下が逆さに映る水玉
   float a = m * vC.y * mix(1.5, 1.7, vC.z); outColor = vec4(mix(white, clear, vC.z) * a, a);
