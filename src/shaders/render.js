@@ -40,7 +40,7 @@ void main() {
 }`;
 
 const SCENE_FN = /* glsl */`
-uniform sampler2D tSurf, tFoam, tFlowUV, tFlowUF, tGround, tBedN, tBedM, tBedL, tDetail, tFoamTex, tCaustic, tSky;
+uniform sampler2D tSurf, tFoam, tFlowUV, tFoamK, tGround, tBedN, tBedM, tBedL, tDetail, tFoamTex, tCaustic, tSky;
 uniform vec3 uCam, uSun, uSunColor, uAbsorb, uScatter, uGradeLow, uGradeHigh;
 uniform float uTime, uSea, uExposure, uBase; uniform int uScene, uDebug;
 uniform mat4 uInvModel; uniform int uZero2;
@@ -57,43 +57,27 @@ vec3 irradiance(vec3 n) {
 }
 float bedH(vec2 p) { return textureLod(tBedN, toUV(p), 0.0).z; }
 
-// 泡の被覆率と気泡の凹凸。density = 泡の量, age = 古さ(0 新しい → 1 レース状)
-vec4 foamPattern(vec2 p, vec2 uv, float lodBias) {
-  vec4 fu = textureLod(tFlowUV, uv, 0.0), ff = textureLod(tFlowUF, uv, 0.0); float l = lodM(2048.0) + lodBias;
-  float k = smoothstep(0.0, 1.0, abs(2.0 * fract(uTime / CYC) - 1.0)), kf = smoothstep(0.0, 1.0, abs(2.0 * fract(uTime / CYCF) - 1.0));
-  // 大きなむらは長く追い、網目と気泡は短い周期で張り替えて伸びすぎを防ぐ
-  float w = mix(textureLod(tFoamTex, (p - fu.xy) * 2.0, l + 1.0 + lodBias * 2.3).w, textureLod(tFoamTex, (p - fu.zw) * 2.0 + vec2(0.37, 0.5), l + 1.0 + lodBias * 2.3).w, k);
-  vec3 f = mix(textureLod(tFoamTex, (p - ff.xy) * 2.0, l).xyz, textureLod(tFoamTex, (p - ff.zw) * 2.0 + vec2(0.71, 0.5), l).xyz, kf);
-  w = sat((w - 0.5) / sqrt(k * k + (1.0 - k) * (1.0 - k)) + 0.5); // 混合で失われる濃淡を戻す
-  // 強く伸びた所は糸状になるので、沸き立って入れ替わる模様へ移す
-  float c = smoothstep(0.35, 1.15, lodBias);
-  if (c > 0.01) {
-    float q = uTime / 0.55, q2 = q + 0.5, kc = smoothstep(0.0, 1.0, abs(2.0 * fract(q) - 1.0)); float lc = lodM(2048.0) + 0.7;
-    vec2 o1 = fract(vec2(0.754, 0.569) * floor(q)), o2 = fract(vec2(0.569, 0.754) * floor(q2) + 0.31);
-    vec4 b = mix(textureLod(tFoamTex, p * 2.0 + o1, lc), textureLod(tFoamTex, p * 2.0 + o2, lc), kc);
-    b.w = sat((b.w - 0.5) / sqrt(kc * kc + (1.0 - kc) * (1.0 - kc)) + 0.5); f = mix(f, b.xyz, c); w = mix(w, b.w, c);
-  }
-  return vec4(f, w);
+// 気泡の細部(網目, 小網目, 粒, むら)。流れに乗せて短い周期で張り替え、急な面では側面から投影して流れ落とす
+vec4 foamFine(vec2 p, float y, vec2 uv, vec2 slope, float str) {
+  float l = lodM(2048.0), st = length(slope), v = smoothstep(0.8, 1.5, st); float ph = uTime / CYC;
+  float k = smoothstep(0.0, 1.0, abs(2.0 * fract(ph) - 1.0)); vec4 a = vec4(0.0), b = a;
+  float bo = smoothstep(0.10, 0.45, str); // 強くかき混ぜられる所は、引き伸ばさず沸き立つように入れ替える
+  if (bo > 0.01 && v < 0.99) { float q = uTime / 0.42 + 0.5 * textureLod(tFoamTex, p * 0.7, 5.0).w, kq = smoothstep(0.0, 1.0, abs(2.0 * fract(q) - 1.0)); b = mix(textureLod(tFoamTex, p * 2.0 + fract(vec2(0.754, 0.569) * floor(q)), l), textureLod(tFoamTex, p * 2.0 + fract(vec2(0.569, 0.754) * floor(q + 0.5) + 0.31), l), kq); }
+  if (v < 0.99 && bo < 0.99) { vec4 fu = textureLod(tFlowUV, uv, 0.0); a = mix(textureLod(tFoamTex, (p - fu.xy) * 2.0, l), textureLod(tFoamTex, (p - fu.zw) * 2.0 + vec2(0.71, 0.5), l), k); }
+  a = mix(a, b, bo); if (v > 0.01) { vec2 q = vec2(abs(slope.x) > abs(slope.y) ? p.y : p.x, y * sqrt(1.0 + 1.0 / (st * st))); b = mix(textureLod(tFoamTex, (q + vec2(0.0, 0.55 * CYC * fract(ph))) * 2.0, l), textureLod(tFoamTex, (q + vec2(0.0, 0.55 * CYC * fract(ph + 0.5))) * 2.0 + vec2(0.71, 0.5), l), k); }
+  return mix(a, b, v);
 }
-// 泡模様が流れで圧縮された割合。縞の折り返しを防ぐため mip に足す
-float foamSqueeze(vec2 uv) {
-  float kf = abs(2.0 * fract(uTime / CYCF) - 1.0); vec2 e = 0.006 / DOM_SIZE; vec4 c = textureLod(tFlowUF, uv, 0.0), x = textureLod(tFlowUF, uv + vec2(e.x, 0.0), 0.0) - c, y = textureLod(tFlowUF, uv + vec2(0.0, e.y), 0.0) - c;
-  vec4 J1 = vec4(1.0 - x.x / 0.006, x.y / 0.006, y.x / 0.006, 1.0 - y.y / 0.006), J2 = vec4(1.0 - x.z / 0.006, x.w / 0.006, y.z / 0.006, 1.0 - y.w / 0.006);
-  return clamp(mix(length(J1), length(J2), kf) * 0.707, 1.0, 40.0);
+// 泡のまとまり k(計算済み)に、縁の気泡と中の穴を足して被覆率にする
+float foamCover(vec4 t, float k, float d) {
+  // 量が多い所は一面、減るほど気泡の壁だけが残って細かな網になり、最後はちぎれる
+  float q = sat(k * 0.72 + d * 0.42 - 0.06), wall = min(t.x * 0.95, t.y * 0.85 + 0.09);
+  float net = 1.0 - smoothstep(0.55, 1.0, wall / (0.05 + 0.95 * q * q * (0.75 + 0.6 * t.w)));
+  float e = k + (t.z - 0.42) * 0.36 + (0.5 - t.y) * 0.22 + (t.w - 0.5) * 0.34; float c = smoothstep(0.36, 0.66, e) * net;
+  float film = smoothstep(0.15, 0.60, k + (t.w - 0.5) * 0.3) * 0.13; // 消えかけの薄い泡
+  float bub = smoothstep(0.62, 0.86, t.z) * smoothstep(0.10, 0.45, d) * smoothstep(0.02, 0.3, k) * 0.35; // はぐれた気泡
+  return sat(max(c, max(film, bub)) * smoothstep(0.02, 0.10, d));
 }
-float foamCover(vec4 t, float d, float age) {
-  // 濃い塊: むらの低いところから侵食されて穴が開く
-  float net = (1.0 - t.w) * 0.66 + min(t.x, t.y + 0.10) * 0.62 - 0.08 * t.z;
-  float th = sat(d) * 1.06 - 0.20; float e = 0.15;
-  float dense = 1.0 - smoothstep(th - e, th + e * 0.7, net); dense = pow(dense, 1.35);
-  // 糸状の網目: 気泡の壁だけが残ったレース
-  float wd = 0.045 + 0.26 * d; float web = min(t.x, 0.06 + t.y * mix(1.5, 1.0, age));
-  float patchy = smoothstep(0.62 - d * 1.1, 0.95 - d * 0.8, t.w + 0.12);
-  float lace = (1.0 - smoothstep(wd * 0.35, wd, web)) * patchy * 0.60;
-  float bub = smoothstep(0.30, 0.80, t.z) * smoothstep(0.55, 0.95, t.w + d * 0.4) * 0.40;
-  return sat(max(dense, max(lace, bub)) * smoothstep(0.015, 0.09, d));
-}
-float foamHeight(vec4 t, float d) { return sat(d) * (0.70 * t.w + 0.55 * (1.0 - t.y) + 0.30 * t.z); }
+float foamHeight(vec4 t, float k, float d) { return smoothstep(0.30, 0.95, k) * (0.35 + 0.65 * sat(d)) * (0.45 + 0.55 * t.w + 0.35 * (1.0 - t.y) + 0.30 * t.z); }
 
 // 急斜面では側面から投影して、縦に伸びるのを防ぐ
 vec4 rockDetail(vec2 p, float y, vec2 slope, float sc, float off) {
@@ -191,7 +175,7 @@ vec3 throughWater(vec3 o, vec3 r, float h, out float path, out vec2 hit, out boo
   Mat m = groundMat(hit, uv, 1.0, -1.0);
   vec3 rs = refract(-uSun, vec3(0,1,0), 0.7463); float d = max(textureLod(tSurf, uv, 0.0).z, 0.0); float sp = d / -rs.y;
   vec2 suv = toUV(hit - rs.xz * sp); // 泡が底に落とす影
-  float fd = textureLod(tFoam, suv, 0.0).x; float shade = 1.0; if (fd > 0.03) shade -= 0.40 * foamCover(foamPattern(hit - rs.xz * sp, suv, 0.35), fd, 0.6);
+  float fd = textureLod(tFoam, suv, 0.0).x; float shade = 1.0; if (fd > 0.03) shade -= 0.40 * smoothstep(0.35, 0.75, textureLod(tFoamK, suv, 0.0).x) * smoothstep(0.02, 0.10, fd);
   float ca = textureLod(tCaustic, uv, 0.0).x; ca = mix(1.0, ca, smoothstep(0.002, 0.02, d));
   vec3 L = uSunColor * max(dot(m.n, -rs), 0.0) * 0.94 * ca * shade * mix(1.0, bl.x, 0.9) * exp(-uAbsorb * sp);
   L += irradiance(m.n) * bl.y * 0.90 * mix(1.0, shade, 0.6) * exp(-uAbsorb * d * 1.2);
@@ -262,25 +246,24 @@ vec3 shadeSurface(vec3 vPos, vec3 Nf, float nvar) {
     vec3 H = normalize(V + uSun); float nl = max(dot(Nw, uSun), 0.0);
     float a2 = rough * rough + 0.0012 + thin * (uScene == 1 ? 0.07 : 0.05); float spec = ggx(max(dot(Nw, H), 0.0), a2) * smithV(nl, nv, a2) * nl * fresnelW(max(dot(V, H), 0.0));
     vec3 water = under * (1.0 - fr) + sky * fr + uSunColor * spec / (1.0 + spec / mix(uScene == 1 ? 1.6 : 2.4, uScene == 1 ? 0.24 : 0.32, thin)) * PI * 0.55 * bl.x;
-    // ---- 泡 ----
-    if (F.x > 0.016) {
-      float str = foamSqueeze(uv); float fb = log2(str) * 0.8; vec4 ft = foamPattern(p, uv, fb); float fc = foamCover(ft, F.x, F.w);
+    col = mix(dryC, water, cover);
+  }
+  // ---- 泡(水面でも、濡れた面に取り残されても同じ扱い) ----
+  if (F.x > 0.016) {
+    vec2 sl = s.xy; vec2 KK = textureLod(tFoamK, uv, 0.0).xy; vec4 ft = foamFine(p, vPos.y, uv, sl, KK.y); float fc = foamCover(ft, KK.x, F.x);
+    if (fc > 0.004) {
       // 太陽側へ少しずらした高さとの差で、泡の盛り上がりに陰影をつける
-      vec2 so = normalize(uSun.xz) * 0.0032; float hA = foamHeight(ft, F.x); vec2 u2 = toUV(p + so);
-      vec4 F2 = textureLod(tFoam, u2, 0.0); float hB = foamHeight(foamPattern(p + so, u2, fb), F2.x);
-      float lit = clamp(1.0 + (hA - hB) * 2.3 / (1.0 + 0.5 * max(str - 1.3, 0.0)), 0.45, 1.32); float th = smoothstep(0.12, 0.90, F.x) * (0.55 + 0.45 * fc);
-      vec3 alb = mix(vec3(0.31, 0.328, 0.326), vec3(0.500, 0.513, 0.505), th) * (0.58 + 0.42 * ft.w + 0.20 * ft.z + 0.14 * (1.0 - ft.y));
-      alb *= 1.0 - 0.42 * smoothstep(0.80, 0.97, ft.z) * smoothstep(0.62, 0.45, ft.w); // はじけた気泡の穴
-      if (uScene == 0) alb *= vec3(0.960, 0.955, 0.915);
+      vec2 so = normalize(uSun.xz) * 0.0045, u2 = toUV(p + so); float hA = foamHeight(ft, KK.x, F.x);
+      float hB = foamHeight(foamFine(p + so, vPos.y, u2, sl, KK.y), textureLod(tFoamK, u2, 0.0).x, textureLod(tFoam, u2, 0.0).x);
+      float lit = clamp(1.0 + (hA - hB) * 1.35, 0.50, 1.30); float th = smoothstep(0.35, 1.0, KK.x) * smoothstep(0.10, 0.80, F.x);
+      vec3 alb = mix(vec3(0.335, 0.360, 0.365), vec3(0.490, 0.505, 0.500), th) * (0.66 + 0.30 * ft.w + 0.16 * ft.z + 0.12 * (1.0 - ft.y));
+      alb *= 1.0 - 0.40 * smoothstep(0.80, 0.97, ft.z) * smoothstep(0.62, 0.45, ft.w); // はじけた気泡の穴
+      if (uScene == 0) alb *= vec3(0.975, 0.970, 0.940);
       float wrap = max((dot(Nw, uSun) + 0.35) / 1.35, 0.0);
       vec3 fcol = alb * (uSunColor * wrap * lit * mix(textureLod(tBedL, uv, 4.0).x, 1.0, 0.30) + irradiance(Nw) * mix(lit, 1.0, 0.45) * mix(bl.y, 1.0, 0.4));
       fcol += skyL(reflect(-V, Nw), 4.5) * 0.04;
-      water = mix(water, fcol, fc * mix(0.42, 0.93, smoothstep(0.1, 0.95, fc * (0.3 + F.x) * (0.75 + 0.4 * ft.w)))); // 薄い泡は下が透ける
+      col = mix(col, fcol, fc * mix(0.42, 0.94, th * (0.55 + 0.45 * fc)) * mix(0.75, 1.0, cover)); // 薄い泡は下が透ける
     }
-    col = mix(dryC, water, cover);
-  } else if (F.x > 0.02) { // 砂に取り残された泡
-    vec4 ft = foamPattern(p, uv, 0.0); float fc = foamCover(ft, F.x * 0.85, 1.0);
-    col = mix(col, vec3(0.60, 0.60, 0.565) * (uSunColor * uSun.y * bl.x + irr), fc * 0.62);
   }
   if (uDebug > 0) {
     if (uDebug == 1) col = mix(vec3(0.30, 0.25, 0.19), vec3(0.05, 0.28, 0.42), sat(h / 0.12)) + vec3(0.1, 0.25, 0.25) * step(4e-4, h);

@@ -68,24 +68,25 @@ export class GeoWater extends THREE.Group {
     const u = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { value: v }]));
     const pass = (fs, uni) => { const m = new THREE.RawShaderMaterial({ name: "gw" + (this._mi = (this._mi || 0) + 1), glslVersion: THREE.GLSL3, vertexShader: FULLSCREEN_VS, fragmentShader: fs, uniforms: u(uni), depthTest: false, depthWrite: false }); this._disposables.push(m); return m; };
     const S = this.shared = u({
-      tSurf: null, tFoam: null, tFlowUV: null, tFlowUF: null, tGround: null, tBedN: null, tBedM: null, tBedL: null, tDetail: null, tFoamTex: null, tCaustic: null, tSky: null,
+      tSurf: null, tFoam: null, tFlowUV: null, tFoamK: null, tGround: null, tBedN: null, tBedM: null, tBedL: null, tDetail: null, tFoamTex: null, tCaustic: null, tSky: null,
       uCam: new THREE.Vector3(), uSun: new THREE.Vector3(0, 1, 0), uSunColor: new THREE.Color(), uAbsorb: new THREE.Vector3(), uScatter: new THREE.Vector3(),
       uGradeLow: new THREE.Vector3(0.050, 0.058, 0.072), uGradeHigh: new THREE.Vector3(0.982, 0.968, 0.940),
       uTime: 0, uSea: 0, uExposure: 1, uBase: -0.40, uScene: 0, uDebug: 0, uInvModel: new THREE.Matrix4(),
     });
     this.P = {
-      height0: pass(TS.SAND_HEIGHT_FS, { uSeed: 1 }), height1: pass(TS.ROCK_HEIGHT_FS, { uSeed: 1 }),
+      height0: pass(TS.SAND_HEIGHT_FS, { uSeed: 1, uStage: 0, tHeight: null }), height1: pass(TS.ROCK_HEIGHT_FS, { uSeed: 1, uStage: 0, tHeight: null }),
+      relax: pass(TS.SLOPE_LIMIT_FS, { tHeight: null, uStep: 1, uSeed: 1, uMax: 1.5 }),
       normal: pass(TS.TERRAIN_NORMAL_FS, { tHeight: null }),
       light: pass(TS.TERRAIN_LIGHT_FS, { tBedN: null, uSun: S.uSun.value, uScene: 0 }),
       detail: pass(TS.DETAIL_FS, { uScene: 0, uSize: 1024 }),
       foamTex: pass(RS.FOAM_TEX_FS, {}),
       sky: pass(RS.SKY_FS, { uSun: S.uSun.value, uZenith: new THREE.Color(), uHorizon: new THREE.Color(), uSunColor: S.uSunColor.value, uCloud: 0.45 }),
       bed: pass(SS.COPY_BED_FS, { tHeight: null, uSea: 0, uScene: 0 }),
-      swe: pass(SS.SWE_FS, { tState: null, tGround: null, uDt: 0, uG: 9.81, uNu: 1e-6, uCf: 0.01, uKs: 0, uRetain: 1e-4, uEvap: 0, uEddy: 0.0012, uTime: 0, uSea: 0,
+      swe: pass(SS.SWE_FS, { tState: null, tGround: null, uDt: 0, uG: 9.81, uNu: 1e-6, uCf: 0.01, uKs: 0, uRetain: 1e-4, uEvap: 0, uEddy: 1e-4, uTime: 0, uSea: 0,
         uWave: Array.from({ length: 5 }, () => new THREE.Vector4(-100, 0, 1, 0)), uWaveB: Array.from({ length: 5 }, () => new THREE.Vector4()) }),
-      surface: pass(SS.SURFACE_FS, { tState: null, tBedN: null, tRipple: null, tFlowUV: null, tFlowUF: null, tFoam: null, tFoamTex: null, uTime: 0, uRipple: 1, uMeniscus: 0.0016 }),
+      surface: pass(SS.SURFACE_FS, { tState: null, tBedN: null, tRipple: null, tFlowUV: null, tFoamK: null, tFoam: null, tFoamTex: null, uTime: 0, uRipple: 1, uMeniscus: 0.0016 }),
       ripple: pass(SS.RIPPLE_FS, { uTime: 0 }),
-      foam: pass(SS.FOAM_FS, { tState: null, tFoam: null, tFlowUV: null, tFlowUF: null, tSurf: null, uDt: 0, uTime: 0, uFoamGain: 1, uFoamLife: 3, uSilt: 0.5, uScene: 0 }),
+      foam: pass(SS.FOAM_FS, { tState: null, tFoam: null, tFlowUV: null, tFoamK: null, tFoamTex: null, uDt: 0, uTime: 0, uFoamGain: 1, uFoamLife: 3, uSilt: 0.5, uScene: 0 }),
       ground: pass(SS.GROUND_FS, { tState: null, tGround: null, uDt: 0, uKs: 0, uDrain: 10, uDry: 30, uSea: 0, uInit: 1, uScene: 0 }),
       spray: pass(SS.SPRAY_FS, { tPos: null, tVel: null, tState: null, tSurf: null, uDt: 0, uSpray: 0, uFrame: 0 }),
     };
@@ -184,8 +185,10 @@ export class GeoWater extends THREE.Group {
     this.sceneName = name in SCENES ? name : 'sand'; const s = SCENES[this.sceneName]; this.opts.scene = this.sceneName; this.shared.uScene.value = s; this.phys = PHYS[s]; this.shared.uBase.value = s ? -0.42 : -0.29;
     const { bed } = this.q;
     this._guard(() => {
-      const tmp = new THREE.WebGLRenderTarget(bed * 1.125, bed, { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
-      this._run('height' + s, tmp, { uSeed: this.opts.seed * 100 });
+      const mk = () => new THREE.WebGLRenderTarget(bed * 1.125, bed, { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }); let tmp = mk();
+      this._run('height' + s, tmp, { uSeed: this.opts.seed * 100, uStage: 0, tHeight: null });
+      if (s) { let t2 = mk(); const px = bed / 2048, relax = (list, m) => { for (const st of list) { this._run('relax', t2, { tHeight: tmp.texture, uStep: Math.max(1, Math.round(st * px)), uSeed: this.opts.seed * 100, uMax: m }); [tmp, t2] = [t2, tmp]; } };
+        relax([48, 24, 12, 6, 3, 2, 1], 1.35); this._run('height1', t2, { uSeed: this.opts.seed * 100, uStage: 1, tHeight: tmp.texture }); [tmp, t2] = [t2, tmp]; relax([3, 2, 1], 2.6); this.renderer.setRenderTarget(null); t2.dispose(); }
       this._run('normal', this.R.bed, { tHeight: tmp.texture });
       this._run('detail', this.R.detail, { uScene: s });
       for (const t of this.R.state) this._run('bed', t, { tHeight: tmp.texture, uSea: 0, uScene: s });
@@ -241,12 +244,12 @@ export class GeoWater extends THREE.Group {
     const R = this.R, ph = this.phys, L = LEVELS[this.opts.level], vis = this.opts.viscosity, s = this.shared.uScene.value;
     this._emitWaves();
     this._guard(() => {
-      const U = this.P.swe.uniforms; U.uG.value = ph.g; U.uNu.value = ph.nu * vis; U.uCf.value = ph.cf; U.uKs.value = ph.ks; U.uRetain.value = ph.retain * Math.sqrt(vis); U.uEvap.value = ph.evap; U.uEddy.value = 0.0032 + 2e-6 * vis; U.uDt.value = dt / sub; U.tGround.value = R.ground[0].texture;
+      const U = this.P.swe.uniforms; U.uG.value = ph.g; U.uNu.value = ph.nu * vis; U.uCf.value = ph.cf; U.uKs.value = ph.ks; U.uRetain.value = ph.retain * Math.sqrt(vis); U.uEvap.value = ph.evap; U.uEddy.value = 6e-5 * vis; U.uDt.value = dt / sub; U.tGround.value = R.ground[0].texture;
       for (let i = 0; i < sub; i++) { this._run('swe', R.state[1], { tState: R.state[0].texture, uTime: this.time + dt * (i / sub) }); R.state.reverse(); }
       this.time += dt; this.frame++;
       const st = R.state[0].texture;
       this._run('ground', R.ground[1], { tState: st, tGround: R.ground[0].texture, uDt: dt, uKs: ph.ks, uDrain: ph.drain, uDry: ph.dry, uInit: 0, uSea: 0, uScene: s }); R.ground.reverse();
-      this._run('foam', R.foam[1], { tState: st, tFoam: R.foam[0].textures[0], tFlowUV: R.foam[0].textures[1], tFlowUF: R.foam[0].textures[2], uDt: dt, uTime: this.time, uFoamGain: L.foam, uFoamLife: ph.foamLife, uSilt: ph.silt * (this.opts.level / 3 + 0.25), uScene: s }); R.foam.reverse();
+      this._run('foam', R.foam[1], { tState: st, tFoam: R.foam[0].textures[0], tFlowUV: R.foam[0].textures[1], tFoamK: R.foam[0].textures[2], tFoamTex: R.foamTex.texture, uDt: dt, uTime: this.time, uFoamGain: L.foam, uFoamLife: ph.foamLife, uSilt: ph.silt * (this.opts.level / 3 + 0.25), uScene: s }); R.foam.reverse();
       if (this.spray.visible) { this._run('spray', R.spray[1], { tPos: R.spray[0].textures[0], tVel: R.spray[0].textures[1], tState: st, tSurf: R.surf.texture, uDt: dt, uSpray: L.spray * (s ? 1 : 0.35), uFrame: this.frame }); R.spray.reverse(); }
     });
   }
@@ -254,10 +257,10 @@ export class GeoWater extends THREE.Group {
     const R = this.R, L = LEVELS[this.opts.level];
     this._guard(() => {
       this._run('ripple', R.ripple, { uTime: this.time });
-      this._run('surface', R.surf, { tState: R.state[0].texture, tBedN: R.bed.textures[0], tRipple: R.ripple.texture, tFlowUV: R.foam[0].textures[1], tFoam: R.foam[0].textures[0], tFlowUF: R.foam[0].textures[2], tFoamTex: R.foamTex.texture, uTime: this.time, uRipple: L.ripple });
+      this._run('surface', R.surf, { tState: R.state[0].texture, tBedN: R.bed.textures[0], tRipple: R.ripple.texture, tFlowUV: R.foam[0].textures[1], tFoam: R.foam[0].textures[0], tFoamK: R.foam[0].textures[2], tFoamTex: R.foamTex.texture, uTime: this.time, uRipple: L.ripple });
       const r = this.renderer; r.setRenderTarget(R.caustic); r.setClearColor(0x000000, 0); r.clear(true, false, false); r.render(this._cScene, this._qCam);
     });
-    const S = this.shared; S.tFoam.value = R.foam[0].textures[0]; S.tFlowUV.value = R.foam[0].textures[1]; S.tFlowUF.value = R.foam[0].textures[2]; S.tGround.value = R.ground[0].texture; S.uTime.value = this.time; S.uExposure.value = this.opts.exposure;
+    const S = this.shared; S.tFoam.value = R.foam[0].textures[0]; S.tFlowUV.value = R.foam[0].textures[1]; S.tFoamK.value = R.foam[0].textures[2]; S.tGround.value = R.ground[0].texture; S.uTime.value = this.time; S.uExposure.value = this.opts.exposure;
     this._sprayU.tPos.value = R.spray[0].textures[0]; this._sprayU.tVel.value = R.spray[0].textures[1];
   }
 

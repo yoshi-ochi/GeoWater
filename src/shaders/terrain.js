@@ -3,7 +3,7 @@ import { COMMON, NOISE } from './common.js';
 // ---- 地形の高さ(起動時に 1 回だけ GPU で焼く) ----
 const HEAD = COMMON + NOISE + /* glsl */`
 in vec2 vUv; out vec4 outColor;
-uniform int uSeed;
+uniform int uSeed, uStage; uniform sampler2D tHeight; // 0: 大きな形, 1: 勾配を整えた後に割れ目・層・肌を刻む
 
 // p は m。freq は 2m あたりの整数セル数
 vec2 S(vec2 p, float n) { return (p + vec2(2.0, 1.0)) * n * 0.5; }
@@ -66,16 +66,17 @@ vec4 rockHeight(vec2 p) {
   // 節理で割れた岩塊
   Cell c = worley(S(q, 5.0) * vec2(1.0, 1.0), P(5.0), 0.85, uSeed + 7);
   vec3 r = hash3(c.id, uSeed + 8);
+  float h = 0.0; Cell c2 = worley(S(q + 0.02 * r.xy, 13.0), P(13.0), 0.9, uSeed + 9); vec3 rr = hash3(c2.id, uSeed + 10); float j2 = smoothstep(0.0, 0.13, c2.edge);
+  if (uStage == 0) {
   float block = (r.x - 0.42) * 0.155 * (1.0 - 0.7 * chan);
   // 地層は一定の走向傾斜(岸向きに傾く)
   vec2 dip = vec2(0.20, 0.09) + (r.yz - 0.5) * 0.16;
   block += dot(-c.d * (2.0 / 5.0), dip);
   float joint = smoothstep(0.0, 0.25, c.edge); joint = mix(joint, sqrt(joint), 0.35);
-  float h = base + block * mix(0.35, 1.0, joint) - 0.055 * (1.0 - joint);
-  Cell c2 = worley(S(q + 0.02 * r.xy, 13.0), P(13.0), 0.9, uSeed + 9);
-  vec3 rr = hash3(c2.id, uSeed + 10);
-  float j2 = smoothstep(0.0, 0.13, c2.edge);
-  h += (rr.x - 0.5) * 0.034 * j2 - 0.014 * (1.0 - j2) + dot(c2.d, rr.yz - 0.5) * 0.050;
+  h = base + block * mix(0.35, 1.0, joint) - 0.030 * (1.0 - joint);
+  h += (rr.x - 0.5) * 0.034 * j2 - 0.014 * (1.0 - j2) + dot(c2.d, rr.yz - 0.5) * 0.050; return vec4(h, 0.0, 0.0, 0.0);
+  }
+  h = texelFetch(tHeight, ivec2(gl_FragCoord.xy), 0).x; h -= 0.016 * (1.0 - smoothstep(0.0, 0.045, c.edge)) + 0.007 * (1.0 - smoothstep(0.0, 0.06, c2.edge)); // 節理の割れ目
   Cell c3 = worley(S(q + 0.010 * rr.xy, 31.0), P(31.0), 1.0, uSeed + 11); vec3 r3 = hash3(c3.id, uSeed + 12); // 小さな割れ面
   h += dot(c3.d, r3.yz - 0.5) * 0.026 + (r3.x - 0.5) * 0.008 - 0.004 * (1.0 - smoothstep(0.0, 0.10, c3.edge));
   // 地層の段差(硬軟互層の差別侵食)
@@ -116,6 +117,16 @@ vec4 rockHeight(vec2 p) {
 void main() { outColor = rockHeight(toWorld(vUv)); }
 `;
 
+
+// 垂直な崖は上から見た格子では表せず、水も模様も縦に伸びる。場所ごとに決めた最大勾配まで崩しておく
+export const SLOPE_LIMIT_FS = COMMON + NOISE + /* glsl */`
+in vec2 vUv; out vec4 outColor; uniform sampler2D tHeight; uniform int uStep, uSeed; uniform float uMax;
+void main() {
+  ivec2 s = textureSize(tHeight, 0), c = ivec2(gl_FragCoord.xy); vec4 v = texelFetch(tHeight, c, 0); vec2 d = DOM_SIZE / vec2(s) * float(uStep); vec2 p = toWorld(vUv);
+  float S = uMax * (1.0 + 0.45 * gnoise((p + vec2(2.0, 1.0)) * 2.5, ivec2(0, 5), uSeed + 91)); float h = v.x;
+  for (int j = -1; j <= 1 + uZero; j++) for (int i = -1; i <= 1 + uZero; i++) { ivec2 q = c + ivec2(i, j) * uStep; q.x = clamp(q.x, 0, s.x - 1); q.y = (q.y + s.y) % s.y; h = min(h, texelFetch(tHeight, q, 0).x + S * length(vec2(i, j) * d)); }
+  outColor = vec4(h, h < v.x - 2e-3 ? 0.0 : v.y, v.zw);
+}`;
 
 // 傾きと高さ(描画用、mip 付き)
 export const TERRAIN_NORMAL_FS = COMMON + /* glsl */`

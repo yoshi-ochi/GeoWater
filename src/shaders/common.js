@@ -6,8 +6,7 @@ precision highp float;
 precision highp int;
 precision highp sampler2D;
 #define PI 3.14159265359
-#define CYCF 0.80 // 気泡の細部だけ短い周期
-#define CYC 1.3 // 泡模様の移流座標を張り替える周期[s]
+#define CYC 0.9 // さざ波と気泡の細部の移流座標を張り替える周期[s]
 const vec2 DOM_MIN = vec2(-1.25, -1.0);
 const vec2 DOM_SIZE = vec2(2.25, 2.0);
 vec2 toUV(vec2 p) { return (p - DOM_MIN) / DOM_SIZE; }
