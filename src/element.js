@@ -19,11 +19,11 @@ export class GeoWaterElement extends HTMLElement {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: c, antialias: false, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: this.hasAttribute('preserve') });
     r.setClearColor(0x000000, 0); this.scene3 = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(34, 1, 0.03, 30);
     const n = (k, d) => { const v = parseFloat(this.getAttribute(k)); return Number.isFinite(v) ? v : d; };
-    const water = await GeoWater.create(r, { scene: this.getAttribute('scene') || 'sand', level: n('level', 2), quality: this.getAttribute('quality') || (matchMedia('(pointer:coarse)').matches ? 'low' : 'medium'), sunAzimuth: n('sun-azimuth', 145), sunElevation: n('sun-elevation', 42), clarity: n('clarity', 0.6), breaker: this.getAttribute('breaker'), seed: n('seed', 1), walls: this.getAttribute('walls') !== 'off', override: JSON.parse(this.getAttribute('override') || '{}') });
+    const water = await GeoWater.create(r, { scene: this.getAttribute('scene') || 'sand', level: n('level', 2), quality: this.getAttribute('quality') || (matchMedia('(pointer:coarse)').matches ? 'low' : 'medium'), sunAzimuth: n('sun-azimuth', 238), sunElevation: n('sun-elevation', 38), clarity: n('clarity', 0.6), breaker: this.getAttribute('breaker'), seed: n('seed', 1), walls: this.getAttribute('walls') !== 'off', override: JSON.parse(this.getAttribute('override') || '{}') });
     if (!this._on) { water.dispose(); r.dispose(); return; } this.water = water;
     { // 準備中に変わった属性を反映
       const o = water.opts, sc = this.getAttribute('scene') || 'sand'; if (sc !== water.sceneName) water.setScene(sc); if (n('level', 2) !== o.level) water.setLevel(n('level', 2)); if (n('clarity', 0.6) !== o.clarity) water.setClarity(n('clarity', 0.6));
-      const az = n('sun-azimuth', 145), el = n('sun-elevation', 42); if (az !== o.sunAzimuth || el !== o.sunElevation) water.setSun(az, el);
+      const az = n('sun-azimuth', o.sunAzimuth), el = n('sun-elevation', o.sunElevation); if (az !== o.sunAzimuth || el !== o.sunElevation) water.setSun(az, el);
     }
     this.scene3.add(this.water); this.orbit = new Orbit(this.camera, c); this.setView(VIEWS[this.getAttribute('view')] ? this.getAttribute('view') : 'oblique', true); if (!this.hasAttribute('controls')) c.style.pointerEvents = 'none';
     this.scale = 1; this.speed = 1; this.visible = true; this.stats = { fps: 0, ms: 0 }; this._ft = []; this._last = 0;
@@ -59,7 +59,7 @@ export class GeoWaterElement extends HTMLElement {
     else if (med < 17.2 && this.scale < 1 && (this._cool = (this._cool || 0) - 1) < 0) { set(Math.min(1, this.scale * 1.08)); this._cool = 4; }
   }
   /** 検証用: 秒数ぶん決定的に進める */
-  advance(sec) { const n = Math.round(sec * 60); this.water.spray.visible = true; const g = this.renderer.getContext(), px = new Uint8Array(4); for (let i = 0; i < n; i++) { this.water._step(1 / 60, this.water.q.sub); if (i % 30 === 29) g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } this.water._compose(); this.draw(); }
+  advance(sec) { const n = Math.round(sec * 60); const g = this.renderer.getContext(), px = new Uint8Array(4); for (let i = 0; i < n; i++) { this.water._step(1 / 60, this.water.q.sub); if (i % 30 === 29) g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } this.water._compose(); this.draw(); }
   draw() { this.orbit.update(1e3); this.water.setView(this.camera); this.renderer.render(this.scene3, this.camera); }
   setView(v, snap) {
     let o = typeof v === 'string' ? (this.water.sceneName === 'rock' && ROCK_VIEWS[v]) || VIEWS[v] : v;

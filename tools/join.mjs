@@ -1,0 +1,2 @@
+// 並列に撮った画像を縦に並べる: node tools/join.mjs 名前 枚数
+import sharp from 'sharp'; const [, , n, k] = process.argv; const L = []; let y = 0, w = 0; for (let i = 0; i < +k; i++) { const f = `shots/${n}_${i}.jpg`, m = await sharp(f).metadata(); L.push({ input: f, left: 0, top: y }); y += m.height; w = Math.max(w, m.width); } await sharp({ create: { width: w, height: y, channels: 3, background: '#333' } }).composite(L).jpeg({ quality: 88 }).toFile(`shots/${n}.jpg`);

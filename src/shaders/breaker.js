@@ -7,7 +7,7 @@ export const BREAKER_FN = /* glsl */`
 uniform sampler2D tFrA, tFrB;
 #define CURL_BACK 1.7
 #define CURL_LEN 4.3
-#define CN 13
+#define WE 5.5
 struct Front { float x, yc, yt, v, e, P, w, J; };
 Front getFront(int slot, float z) {
   int n = textureSize(tFrA, 0).y; float t = (z + 1.0) * 0.5 * float(n) - 0.5; float f = fract(t); int i = int(floor(t)); int a = (i + n) % n, b = (i + 1 + n) % n;
@@ -16,44 +16,20 @@ Front getFront(int slot, float z) {
   vec4 A = mix(A0, A1, f), B = mix(B0, B1, f);
   return Front(A.x, A.y, A.z, A.w, B.x, B.y, B.z, B.w);
 }
-// 断面の制御点。単位は段差 J、原点は前面の足元、y = 1 が波頭
-vec2 curlCP(int i, float e, float P) {
-  float g = smoothstep(0.0, 2.4, e), k = smoothstep(1.05, 2.1, e), pl = P * (1.0 - k), a = min(e, 1.0), t = a + 0.22 * max(min(e, 2.0) - 1.0, 0.0);
-  if (i <= 2) return vec2(i == 0 ? -1.7 : i == 1 ? -1.05 : -0.60, 1.0 + 0.01 * float(i));
-  if (i == 3) return vec2(-0.26 - 0.10 * g * (1.0 - pl), 1.03 - 0.05 * g * (1.0 - pl));
-  vec2 tip = vec2(-0.12 + 1.62 * t, max(1.03 + 0.10 * t - 1.10 * t * t, 0.02)); // 飛び出した先端は放物線を描く
-  if (i == 4) return mix(mix(vec2(-0.02, 0.95), vec2(-0.10, 0.90), g), vec2(-0.12 + 0.81 * t, 1.03 + 0.05 * t - 0.275 * t * t), pl);
-  if (i == 5) return mix(mix(vec2(0.04, 0.82), vec2(0.14, 0.72), g), tip, pl);
-  if (i == 6) return mix(mix(vec2(0.08, 0.68), vec2(0.30, 0.56), g), tip - vec2(0.02, 0.035), pl);
-  if (i == 7) return mix(mix(vec2(0.13, 0.52), vec2(0.44, 0.41), g), vec2(-0.16 + 0.74 * t, 0.96 - 0.25 * t * t - 0.16 * smoothstep(0.0, 0.4, t)), pl);
-  if (i == 8) return mix(mix(vec2(0.19, 0.34), vec2(0.60, 0.27), g), vec2(-0.26 - 0.20 * a, 0.68), pl);
-  if (i == 9) return mix(mix(vec2(0.28, 0.16), vec2(0.78, 0.14), g), vec2(-0.24 - 0.16 * a, 0.24), pl);
-  if (i == 10) return mix(mix(vec2(0.50, 0.04), vec2(1.02, 0.03), g), vec2(0.20, 0.02), pl);
-  float up = P * sin(PI * sat((e - 1.0) / 1.25)); // 着水後の跳ね上がり
-  if (i == 11) return vec2(mix(1.15, 1.80, sat(e - 1.0)), 0.62 * up);
-  return vec2(2.6, 0.0);
-}
-void curlCPs(Front f, out vec2 c[CN]) { for (int i = 0; i < CN; i++) c[i] = curlCP(i, max(f.e, 0.0), f.P); }
-vec2 curlEval(vec2 c[CN], float q) {
-  float t = sat(q) * float(CN - 1); int i = min(int(floor(t)), CN - 2); float u = t - float(i), u2 = u * u, u3 = u2 * u;
-  vec4 w = vec4(1.0 - 3.0 * u + 3.0 * u2 - u3, 4.0 - 6.0 * u2 + 3.0 * u3, 1.0 + 3.0 * u + 3.0 * u2 - 3.0 * u3, u3) / 6.0;
-  vec2 p0 = i == 0 ? 2.0 * c[0] - c[1] : c[i - 1], p3 = i == CN - 2 ? 2.0 * c[CN - 1] - c[CN - 2] : c[i + 2];
-  return p0 * w.x + c[i] * w.y + c[i + 1] * w.z + p3 * w.w;
-}
+// 事前の流体計算から圧縮した表(src/wave-data.js)。q = 断面に沿った位置, e = 時間, P = 砕け方。どれも連続値で引く
+uniform highp sampler3D tCurve, tJet; // tCurve = (x, y, 前面か, 先端か), tJet = (速度 x, y, 水の占める割合)
+vec4 curve4(float q, float e, float P) { vec3 n = vec3(textureSize(tCurve, 0)); return textureLod(tCurve, (vec3(sat(q), sat(e / WE), sat(P)) * (n - 1.0) + 0.5) / n, 0.0); }
+vec2 curveAt(float q, float e, float P) { return 0.5 * (curve4(q - 0.010, e, P).xy + curve4(q + 0.010, e, P).xy); }
+vec3 jetAt(vec2 r, float e, float P) { vec3 n = vec3(textureSize(tJet, 0)); float gy = n.y / 5.0, p = sat(P) * 4.0, p0 = min(floor(p), 3.0); vec2 g = vec2(clamp((r.x + 1.7) / 4.3 * n.x, 0.5, n.x - 0.5), clamp((r.y + 0.1) / 1.6 * gy, 0.5, gy - 0.5)); float z = (sat(e / WE) * (n.z - 1.0) + 0.5) / n.z;
+  return mix(textureLod(tJet, vec3(g.x / n.x, (g.y + p0 * gy) / n.y, z), 0.0).xyz, textureLod(tJet, vec3(g.x / n.x, (g.y + (p0 + 1.0) * gy) / n.y, z), 0.0).xyz, p - p0); }
 float curlQ(Front f, float x0) { return ((x0 - f.x) / max(f.J, 0.004) + CURL_BACK) / CURL_LEN; }
 float curlW(Front f, float q) { return f.w * smoothstep(0.0, 0.17, q) * smoothstep(1.0, 0.86, q); }
-// 白く泡立つ場所: 崩れ波は波頭から前面へ広がり、巻き波は着水点から広がる
+// 白く泡立つ場所: 崩れ波は波頭から前面へ広がり、巻き波は先端から始まって着水後に全体へ広がる
 float curlFoam(Front f, float q, float lipOn) {
-  float e = max(f.e, 0.0), g = smoothstep(0.0, 1.6, e), k = smoothstep(0.95, 1.7, e);
-  float b0 = 0.25 - 0.20 * smoothstep(0.6, 2.2, e), sp = smoothstep(b0, b0 + 0.08, q) * smoothstep(0.34 + 0.52 * g, 0.26 + 0.46 * g, q) * smoothstep(0.0, 0.25, e);
-  float lip = lipOn * 0.55 * smoothstep(0.075, 0.0, abs(q - 0.455)) * smoothstep(0.15, 0.8, e);
-  float land = smoothstep(0.92, 1.10, e) * smoothstep(0.76, 0.84, q) * smoothstep(1.0, 0.95, q);
-  float s = mix(sp, max(max(lip, land), sp * k), f.P); return sat(s) * smoothstep(9.0, 4.0, e);
+  float e = max(f.e, 0.0); vec4 c = curve4(q, e, f.P); float pl = smoothstep(0.15, 0.6, f.P);
+  return sat(mix(c.z * smoothstep(0.0, 0.7, e), max(c.w * 0.85 * lipOn * smoothstep(0.25, 0.9, e), c.z * smoothstep(0.92, 1.25, e)), pl)) * smoothstep(9.0, 4.5, e);
 }
-float curlThick(Front f, float q) { // 水脈の厚み
-  float jet = smoothstep(0.27, 0.36, q) * smoothstep(0.62, 0.54, q) * f.P * smoothstep(0.1, 0.5, f.e) * (1.0 - smoothstep(1.1, 1.8, f.e));
-  return f.J * mix(1.6, 0.05 + 0.24 * sat(abs(q - 0.455) / 0.12), jet);
-}
+float curlThick(Front f, float q) { vec4 c = curve4(q, max(f.e, 0.0), f.P); return f.J * mix(1.6, 0.09, c.w * smoothstep(0.1, 0.5, f.P) * smoothstep(0.1, 0.5, f.e) * (1.0 - smoothstep(1.2, 1.9, f.e))); } // 水脈の厚み
 `;
 
 // 巻き込みを含む水面の位置。x0 は巻き込む前の(計算格子上の)岸沖位置
@@ -63,7 +39,7 @@ vec3 curlPos(vec2 p0, float eta, out vec3 info) { // info = (巻き込みの割�
   vec3 P = vec3(p0.x, eta, p0.y); info = vec3(0.0, 0.0, 1.0);
   for (int s = 0; s < 2; s++) {
     Front f = getFront(s, p0.y); if (f.w < 0.01) continue; float q = curlQ(f, p0.x); if (q <= 0.0 || q >= 1.0) continue;
-    vec2 c[CN]; curlCPs(f, c); vec2 r = curlEval(c, q); float W = curlW(f, q), fo = curlFoam(f, q, 1.0);
+    vec2 r = curveAt(q, max(f.e, 0.0), f.P); float W = curlW(f, q), fo = curlFoam(f, q, 1.0);
     vec3 C = vec3(f.x + r.x * f.J, f.yt + r.y * (f.yc - f.yt), p0.y);
     float ah = smoothstep(0.76, 0.90, q); if (ah > 0.0) C.y = mix(C.y, etaAt(vec2(C.x, p0.y)) + r.y * f.J, ah);
     if (fo > 0.01) { // 渦で盛り上がる塊
@@ -107,7 +83,7 @@ void main() {
   float J = max(yc - yt, 0.0), bed = S(xn, z).w, hf = max(yt - S(xn + 0.05, z).w, 0.0);
   J = mix(B.w, J, B.x < 0.0 ? 0.35 : 0.12); J = mix(J, 0.5 * (Bu.w + Bd.w), 0.25);
   yc = mix(A.y == 0.0 ? yc : A.y, yc, 0.4); yt = mix(A.z == 0.0 ? yt : A.z, yt, 0.4);
-  float e = B.x, P = B.y, Tf = 1.30 * sqrt(2.0 * max(J, 0.008) / 9.81);
+  float e = B.x, P = B.y, Tf = 0.85 * sqrt(2.0 * max(J, 0.008) / 9.81);
   if (e < 0.0) {
     // 崩れ始め: 前面が立ち、段差が水深に対して大きくなった所。隣が崩れると誘われる
     float th = uOnset - 0.16 * step(0.0, max(Bu.x, Bd.x)); P = uPlunge * smoothstep(0.022, 0.058, J) * (0.80 + 0.28 * sin(z * PI * 2.0 + uSeedW.x) + 0.16 * sin(z * PI * 5.0 + uSeedW.y)); P = sat(P);
