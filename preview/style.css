@@ -1,0 +1,20 @@
+:root{--ink:#26343a;--dim:#5a6a6d;--paper:#eef0ea;--line:#b9c3bf;--sea:#2f6470;--bg1:#b3c4ca;--bg2:#d8d8cb}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;color:var(--ink);background:var(--bg2);font:14px/1.5 "Yu Gothic UI","Hiragino Sans","Noto Sans JP",system-ui,sans-serif}
+geo-water{position:absolute!important;inset:0;background:linear-gradient(var(--bg1),var(--bg2));cursor:grab}
+geo-water:active{cursor:grabbing}
+#loading{position:absolute;inset:auto 0 50%;margin:0;text-align:center;color:var(--dim)}
+#panel{position:absolute;left:16px;bottom:16px;width:264px;padding:12px;background:color-mix(in srgb,var(--paper) 90%,transparent);border:1px solid var(--line);border-radius:6px}
+.row{display:flex;gap:6px;margin-bottom:8px}.row>button{flex:1}
+button,select{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:4px;min-height:34px;padding:0 10px;cursor:pointer}
+button:hover{border-color:var(--sea)}
+button[aria-pressed=true]{background:var(--sea);border-color:var(--sea);color:var(--paper)}
+:focus-visible{outline:2px solid var(--sea);outline-offset:2px}
+#views{position:absolute;top:16px;left:16px;right:16px;display:flex;flex-wrap:wrap;gap:6px}
+#views button{background:color-mix(in srgb,var(--paper) 86%,transparent)}#views button[aria-pressed=true]{background:var(--sea)}
+details{margin:2px 0 10px}summary{cursor:pointer;padding:4px 0}
+label{display:grid;grid-template-columns:1fr auto;margin-top:6px;color:var(--dim)}output{color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{grid-column:1/-1;width:100%;margin:2px 0;accent-color:var(--sea)}
+.sel{align-items:center}.chk{display:block}.chk input{accent-color:var(--sea);margin:0 6px 0 0}
+.foot{margin:0;align-items:center}.foot button{white-space:nowrap}#fps{min-width:52px;text-align:right;color:var(--dim);font-variant-numeric:tabular-nums}
+@media(max-width:560px){#panel{left:8px;right:8px;bottom:max(8px,env(safe-area-inset-bottom));width:auto}#views{top:8px;left:8px;right:8px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#views button{flex:none}details[open]{max-height:38vh;overflow:auto}}

@@ -1,0 +1,274 @@
+import * as THREE from 'three';
+import { FULLSCREEN_VS } from './shaders/common.js';
+import * as TS from './shaders/terrain.js';
+import * as SS from './shaders/sim.js';
+import * as RS from './shaders/render.js';
+
+export const SCENES = { sand: 0, rock: 1 };
+
+// 波の 3 段階。H = 沖での波高[m], T = 周期[s], w = 波形の幅[s]
+export const LEVELS = {
+  1: { H: 0.013, T: 2.7, w: 0.42, ripple: 0.70, foam: 0.75, spray: 0.0, back: 0.25, skew: 0.10 },
+  2: { H: 0.037, T: 3.6, w: 0.40, ripple: 1.05, foam: 1.0, spray: 0.10, back: 0.30, skew: 0.13 },
+  3: { H: 0.078, T: 4.4, w: 0.42, ripple: 1.35, foam: 1.15, spray: 0.55, back: 0.34, skew: 0.11 },
+};
+
+export const QUALITY = {
+  low: { n: 192, sub: 13, surf: 384, bed: 1024, mesh: 224, caustic: 384 },
+  medium: { n: 256, sub: 17, surf: 512, bed: 2048, mesh: 320, caustic: 512 },
+  high: { n: 320, sub: 21, surf: 768, bed: 2048, mesh: 448, caustic: 768 },
+};
+
+const PHYS = {
+  0: { g: 9.81, nu: 1.05e-6, cf: 0.009, ks: 2.6e-4, retain: 1.2e-4, evap: 2e-6, drain: 14, dry: 38, foamLife: 3.4, silt: 0.55 },
+  1: { g: 9.81, nu: 1.05e-6, cf: 0.016, ks: 0, retain: 2.2e-4, evap: 9e-6, drain: 20, dry: 26, foamLife: 3.8, silt: 0.12 },
+};
+
+const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+/**
+ * 2 m x 2 m の波打ち際。THREE.Group として任意のシーンに置ける。
+ *   const w = new GeoWater(renderer, { scene: 'sand', level: 2 });
+ *   scene.add(w); // 毎フレーム w.update(dt, camera)
+ */
+export class GeoWater extends THREE.Group {
+  constructor(renderer, opts = {}) {
+    super();
+    if (!renderer.capabilities.isWebGL2 && renderer.capabilities.isWebGL2 !== undefined) throw new Error('GeoWater: WebGL2 が必要です');
+    if (!renderer.extensions.has('EXT_color_buffer_float')) throw new Error('GeoWater: 浮動小数点テクスチャへの描画に未対応の端末です');
+    renderer.extensions.get('OES_texture_float_linear');
+    this.renderer = renderer;
+    this.opts = { scene: 'sand', level: 2, quality: 'medium', seed: 1, walls: true, sunAzimuth: 145, sunElevation: 42, clarity: 0.6, viscosity: 1, exposure: 0.62, maxPixels: 1.0e6, cloud: 0.45, ...opts };
+    this.q = { ...(QUALITY[this.opts.quality] || QUALITY.medium), ...this.opts.override };
+    this.time = 0; this.frame = 0; this.acc = 0; this._waves = []; this._nextWave = 0; this._waveN = 0; this.resolution = 1; this._v2 = new THREE.Vector2();
+    this._disposables = []; if (opts.profile) this._prof = {};
+    this._initPasses(); this._initTargets(); this._initMeshes();
+    if (!opts.defer) this._start();
+  }
+  /** シェーダーを並列コンパイルしてから返す。読み込み中も画面が固まらない */
+  static async create(renderer, opts = {}) { const w = new GeoWater(renderer, { ...opts, defer: true }); await w._warm(SCENES[w.opts.scene] ?? 0); if (w._dead) return w; w._start(); return w; }
+  _start() {
+    const c = this.renderer.domElement; this._onRestore = () => setTimeout(() => { if (!this._dead) { this._bakeStatic(); this.setSun(this.opts.sunAzimuth, this.opts.sunElevation, true); this.setScene(this.sceneName); } }, 0); // GPU が一時的に失われた後の作り直し
+    c.addEventListener('webglcontextrestored', this._onRestore); this.setSun(this.opts.sunAzimuth, this.opts.sunElevation, true); this._bakeStatic(); this.setScene(this.opts.scene); this.started = true; }
+  async _warm(scene) {
+    const r = this.renderer, g = this._quad.geometry, off = new THREE.Scene(), scr = new THREE.Scene(); const add = (sc, m, geo = g) => { const o = new THREE.Mesh(geo, m); o.frustumCulled = false; sc.add(o); };
+    for (const [k, m] of Object.entries(this.P)) if (k !== 'height' + (1 - scene)) add(off, m); add(off, this._gMesh.material, this._gMesh.geometry); add(off, this._cMesh.material, this._cMesh.geometry); add(scr, this.surface.material); add(scr, this.spray.material, this.spray.geometry);
+    const t = r.getRenderTarget(); r.setRenderTarget(this.R.surf); const a = r.compileAsync(off, this._qCam); r.setRenderTarget(t); await Promise.all([a, r.compileAsync(scr, this._qCam)]);
+  }
+  /** もう片方の基質のシェーダーを裏で用意し、切り替えを速くする */
+  async preload() { const s = new THREE.Scene(), m = new THREE.Mesh(this._quad.geometry, this.P['height' + (1 - this.shared.uScene.value)]); s.add(m); const r = this.renderer, t = r.getRenderTarget(); r.setRenderTarget(this.R.surf); const a = r.compileAsync(s, this._qCam); r.setRenderTarget(t); await a; }
+
+  // ---------------- 準備 ----------------
+  _initPasses() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    this._quad = new THREE.Mesh(g); this._quad.frustumCulled = false;
+    this._qScene = new THREE.Scene(); this._qScene.add(this._quad); this._qCam = new THREE.Camera();
+    this._disposables.push(g);
+    const u = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { value: v }]));
+    const pass = (fs, uni) => { const m = new THREE.RawShaderMaterial({ name: "gw" + (this._mi = (this._mi || 0) + 1), glslVersion: THREE.GLSL3, vertexShader: FULLSCREEN_VS, fragmentShader: fs, uniforms: u(uni), depthTest: false, depthWrite: false }); this._disposables.push(m); return m; };
+    const S = this.shared = u({
+      tSurf: null, tFoam: null, tFlowUV: null, tFlowUF: null, tGround: null, tBedN: null, tBedM: null, tBedL: null, tDetail: null, tFoamTex: null, tCaustic: null, tSky: null,
+      uCam: new THREE.Vector3(), uSun: new THREE.Vector3(0, 1, 0), uSunColor: new THREE.Color(), uAbsorb: new THREE.Vector3(), uScatter: new THREE.Vector3(),
+      uGradeLow: new THREE.Vector3(0.050, 0.058, 0.072), uGradeHigh: new THREE.Vector3(0.982, 0.968, 0.940),
+      uTime: 0, uSea: 0, uExposure: 1, uBase: -0.40, uScene: 0, uDebug: 0, uInvModel: new THREE.Matrix4(),
+    });
+    this.P = {
+      height0: pass(TS.SAND_HEIGHT_FS, { uSeed: 1 }), height1: pass(TS.ROCK_HEIGHT_FS, { uSeed: 1 }),
+      normal: pass(TS.TERRAIN_NORMAL_FS, { tHeight: null }),
+      light: pass(TS.TERRAIN_LIGHT_FS, { tBedN: null, uSun: S.uSun.value, uScene: 0 }),
+      detail: pass(TS.DETAIL_FS, { uScene: 0, uSize: 1024 }),
+      foamTex: pass(RS.FOAM_TEX_FS, {}),
+      sky: pass(RS.SKY_FS, { uSun: S.uSun.value, uZenith: new THREE.Color(), uHorizon: new THREE.Color(), uSunColor: S.uSunColor.value, uCloud: 0.45 }),
+      bed: pass(SS.COPY_BED_FS, { tHeight: null, uSea: 0, uScene: 0 }),
+      swe: pass(SS.SWE_FS, { tState: null, tGround: null, uDt: 0, uG: 9.81, uNu: 1e-6, uCf: 0.01, uKs: 0, uRetain: 1e-4, uEvap: 0, uEddy: 0.0012, uTime: 0, uSea: 0,
+        uWave: Array.from({ length: 5 }, () => new THREE.Vector4(-100, 0, 1, 0)), uWaveB: Array.from({ length: 5 }, () => new THREE.Vector4()) }),
+      surface: pass(SS.SURFACE_FS, { tState: null, tBedN: null, tRipple: null, tFlowUV: null, tFlowUF: null, tFoam: null, tFoamTex: null, uTime: 0, uRipple: 1, uMeniscus: 0.0016 }),
+      ripple: pass(SS.RIPPLE_FS, { uTime: 0 }),
+      foam: pass(SS.FOAM_FS, { tState: null, tFoam: null, tFlowUV: null, tFlowUF: null, tSurf: null, uDt: 0, uTime: 0, uFoamGain: 1, uFoamLife: 3, uSilt: 0.5, uScene: 0 }),
+      ground: pass(SS.GROUND_FS, { tState: null, tGround: null, uDt: 0, uKs: 0, uDrain: 10, uDry: 30, uSea: 0, uInit: 1, uScene: 0 }),
+      spray: pass(SS.SPRAY_FS, { tPos: null, tVel: null, tState: null, tSurf: null, uDt: 0, uSpray: 0, uFrame: 0 }),
+    };
+  }
+
+  _rt(w, h, o = {}) {
+    const mip = !!o.mip;
+    const t = new THREE.WebGLRenderTarget(w, h, {
+      type: o.type ?? THREE.HalfFloatType, format: THREE.RGBAFormat, count: o.count ?? 1, depthBuffer: false,
+      minFilter: mip ? THREE.LinearMipmapLinearFilter : (o.filter ?? THREE.LinearFilter), magFilter: o.filter ?? THREE.LinearFilter,
+      wrapS: o.wrapS ?? THREE.ClampToEdgeWrapping, wrapT: o.wrapT ?? THREE.RepeatWrapping, generateMipmaps: mip, anisotropy: o.aniso ?? 1,
+    });
+    this._disposables.push(t); return t;
+  }
+
+  _initTargets() {
+    const { n, surf, bed, caustic } = this.q; const k = 1.125; const F = THREE.FloatType, R = THREE.RepeatWrapping, B = THREE.UnsignedByteType;
+    const fl = this.renderer.extensions.has('OES_texture_float_linear') ? THREE.LinearFilter : THREE.NearestFilter;
+    this.R = {
+      state: [0, 1].map(() => this._rt(n * k, n, { type: F, filter: fl })),
+      ground: [0, 1].map(() => this._rt(n * k, n)),
+      foam: [0, 1].map(() => this._rt(surf * k, surf, { count: 3 })),
+      surf: this._rt(surf * k, surf),
+      ripple: this._rt(256, 256, { wrapS: R }),
+      bed: this._rt(bed * k, bed, { count: 2, mip: true, aniso: 4 }),
+      light: this._rt(1152, 1024, { type: B, mip: true }),
+      detail: this._rt(1024, 1024, { type: B, mip: true, wrapS: R, aniso: 8 }),
+      foamTex: this._rt(1024, 1024, { type: B, mip: true, wrapS: R, aniso: 8 }),
+      caustic: this._rt(caustic * k, caustic),
+      sky: this._rt(512, 512, { mip: true, wrapT: THREE.ClampToEdgeWrapping }),
+      spray: [0, 1].map(() => this._rt(48, 48, { type: F, count: 2, filter: THREE.NearestFilter })),
+    };
+    const S = this.shared, T = this.R;
+    S.tSurf.value = T.surf.texture; S.tBedN.value = T.bed.textures[0]; S.tBedM.value = T.bed.textures[1]; S.tBedL.value = T.light.texture;
+    S.tDetail.value = T.detail.texture; S.tFoamTex.value = T.foamTex.texture; S.tCaustic.value = T.caustic.texture; S.tSky.value = T.sky.texture;
+  }
+
+  _initMeshes() {
+    const mat = (vs, fs, extra = {}, o = {}) => { const m = new THREE.RawShaderMaterial({ name: "gwDraw" + (this._mi = (this._mi || 0) + 1), glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...this.shared, ...extra }, ...o }); this._disposables.push(m); return m; };
+    const m = this.q.mesh;
+    const grid = (nx, nz, x0, x1, z0, z1, uv) => {
+      const g = new THREE.BufferGeometry(); const pos = new Float32Array((nx + 1) * (nz + 1) * 3); const idx = new Uint32Array(nx * nz * 6); let i = 0;
+      for (let b = 0; b <= nz; b++) for (let a = 0; a <= nx; a++) { const x = x0 + (x1 - x0) * a / nx, z = z0 + (z1 - z0) * b / nz; pos[i++] = x; pos[i++] = uv ? z : 0; pos[i++] = uv ? 0 : z; }
+      i = 0; for (let b = 0; b < nz; b++) for (let a = 0; a < nx; a++) { const p = b * (nx + 1) + a; idx[i++] = p; idx[i++] = p + nx + 1; idx[i++] = p + 1; idx[i++] = p + 1; idx[i++] = p + nx + 1; idx[i++] = p + nx + 2; }
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1)); this._disposables.push(g); return g;
+    };
+    // 上面と側壁。位置バッファだけに描く
+    const top = grid(m, m, -1, 1, -1, 1); const nt = top.attributes.position.count; const pos = Array.from(top.attributes.position.array), face = new Array(nt).fill(0), idx = Array.from(top.index.array); this._topCount = idx.length;
+    const wall = (ax, sgn, id) => { const s0 = pos.length / 3; for (let i = 0; i <= m; i++) { const t = -1 + 2 * i / m; for (const y of [0, 1]) { pos.push(ax ? sgn : t, y, ax ? t : sgn); face.push(id); } }
+      for (let i = 0; i < m; i++) { const p = s0 + i * 2; if ((ax ? 1 : -1) * sgn > 0) idx.push(p, p + 1, p + 2, p + 2, p + 1, p + 3); else idx.push(p, p + 2, p + 1, p + 1, p + 2, p + 3); } };
+    wall(true, 1, 1); wall(true, -1, 2); wall(false, 1, 3); wall(false, -1, 4);
+    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('aFace', new THREE.Float32BufferAttribute(face, 1)); gg.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1)); this._disposables.push(gg);
+    this._gU = { uMVP: { value: new THREE.Matrix4() }, uPixel: { value: 0.001 } };
+    this._gMesh = new THREE.Mesh(gg, mat(RS.GBUF_VS, RS.GBUF_FS, this._gU, { side: THREE.DoubleSide })); this._gMesh.frustumCulled = false; this._gScene = new THREE.Scene(); this._gScene.add(this._gMesh); this.setWalls(this.opts.walls);
+    this._gRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, stencilBuffer: false });
+    this._sRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }); this._disposables.push(this._gRT, this._sRT);
+    for (const [k, fs] of [['shade', RS.SHADE_FS], ['shadeWall', RS.SHADE_WALL_FS]]) { this.P[k] = new THREE.RawShaderMaterial({ name: 'gw_' + k, glslVersion: THREE.GLSL3, vertexShader: FULLSCREEN_VS, fragmentShader: fs, uniforms: { ...this.shared, tPos: { value: this._gRT.texture }, uPixel: this._gU.uPixel }, depthTest: false, depthWrite: false }); this._disposables.push(this.P[k]); }
+    this.surface = new THREE.Mesh(this._quad.geometry, new THREE.RawShaderMaterial({ name: 'gwCompose', glslVersion: THREE.GLSL3, vertexShader: RS.COMPOSE_VS, fragmentShader: RS.COMPOSE_FS, uniforms: { tShade: { value: this._sRT.texture }, tPos: { value: this._gRT.texture }, uMVP: this._gU.uMVP, uGradeLow: this.shared.uGradeLow, uGradeHigh: this.shared.uGradeHigh }, transparent: true, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthWrite: true }));
+    this._disposables.push(this.surface.material); this.surface.frustumCulled = false; this.surface.onBeforeRender = (r, sc, cam) => this._render(cam); this.add(this.surface);
+    // しぶき
+    const sg = new THREE.InstancedBufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); sg.setIndex([0, 1, 2, 0, 2, 3]);
+    const id = new Float32Array(48 * 48 * 2); for (let i = 0; i < 48 * 48; i++) { id[i * 2] = i % 48; id[i * 2 + 1] = Math.floor(i / 48); }
+    sg.setAttribute('aId', new THREE.InstancedBufferAttribute(id, 2)); sg.instanceCount = 48 * 48; this._disposables.push(sg);
+    this._sprayU = { tPos: { value: null }, tVel: { value: null } };
+    this.spray = new THREE.Mesh(sg, mat(RS.SPRAY_VS, RS.SPRAY_DRAW_FS, this._sprayU, { transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    this.spray.frustumCulled = false; this.spray.renderOrder = 2; this.add(this.spray);
+    // 集光
+    const cg = grid(Math.round(this.q.surf * 0.46), Math.round(this.q.surf * 0.46), 0, 1, -0.06, 1.06, true);
+    this._cMesh = new THREE.Mesh(cg, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: SS.CAUSTIC_VS, fragmentShader: SS.CAUSTIC_FS, uniforms: { tSurf: this.shared.tSurf, uSun: this.shared.uSun }, depthTest: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquation: THREE.AddEquation }));
+    this._cMesh.frustumCulled = false; this._cScene = new THREE.Scene(); this._cScene.add(this._cMesh); this._disposables.push(this._cMesh.material);
+  }
+
+  // 埋め込み先のカメラで位置→陰影の順に描く(three が合成メッシュを描く直前に呼ぶ)
+  _render(camera) {
+    const r = this.renderer, cur = r.getRenderTarget(); const sz = cur ? this._v2.set(cur.width, cur.height) : r.getDrawingBufferSize(this._v2); const k = Math.min(1, Math.sqrt(this.opts.maxPixels / (sz.x * sz.y))) * this.resolution;
+    const w = Math.max(2, Math.round(sz.x * k)), h = Math.max(2, Math.round(sz.y * k)); if (this._gRT.width !== w || this._gRT.height !== h) { this._gRT.setSize(w, h); this._sRT.setSize(w, h); }
+    this.setView(camera); this._gU.uMVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld); this._gU.uPixel.value = 2 / (camera.projectionMatrix.elements[5] * h);
+    this._guard(() => { r.setRenderTarget(this._gRT); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(this._gScene, this._qCam); r.setRenderTarget(this._sRT); r.clear(true, false, false); this._run('shade', this._sRT, {}); if (this.opts.walls) this._run('shadeWall', this._sRT, {}); });
+  }
+  setWalls(on) { this.opts.walls = !!on; this._gMesh.geometry.setDrawRange(0, on ? Infinity : this._topCount); return this; }
+
+  _run(name, target, set) {
+    const m = this.P[name]; for (const k in set) m.uniforms[k].value = set[k];
+    this._quad.material = m; this.renderer.setRenderTarget(target); const T = this._prof && !this._prof[name] ? performance.now() : 0; this.renderer.render(this._qScene, this._qCam); if (T) { this.renderer.getContext().finish(); this._prof[name] = Math.round(performance.now() - T); }
+  }
+  _guard(fn) { // 埋め込み先の描画状態を壊さない
+    const r = this.renderer, t = r.getRenderTarget(), ac = r.autoClear, xr = r.xr.enabled, sm = r.shadowMap.autoUpdate; const cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
+    r.autoClear = false; r.xr.enabled = false; r.shadowMap.autoUpdate = false;
+    try { fn(); } finally { r.setRenderTarget(t); r.autoClear = ac; r.xr.enabled = xr; r.shadowMap.autoUpdate = sm; r.setClearColor(cc, ca); }
+  }
+
+  _bakeStatic() { this._guard(() => { this._run('foamTex', this.R.foamTex, {}); }); }
+
+  // ---------------- 公開 API ----------------
+  setScene(name) {
+    this.sceneName = name in SCENES ? name : 'sand'; const s = SCENES[this.sceneName]; this.opts.scene = this.sceneName; this.shared.uScene.value = s; this.phys = PHYS[s]; this.shared.uBase.value = s ? -0.42 : -0.29;
+    const { bed } = this.q;
+    this._guard(() => {
+      const tmp = new THREE.WebGLRenderTarget(bed * 1.125, bed, { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
+      this._run('height' + s, tmp, { uSeed: this.opts.seed * 100 });
+      this._run('normal', this.R.bed, { tHeight: tmp.texture });
+      this._run('detail', this.R.detail, { uScene: s });
+      for (const t of this.R.state) this._run('bed', t, { tHeight: tmp.texture, uSea: 0, uScene: s });
+      this.renderer.setRenderTarget(null); tmp.dispose();
+    });
+    this._bakeLight(); this._applyClarity(); this.reset(false);
+    return this;
+  }
+  setLevel(l) { this.opts.level = Math.min(3, Math.max(1, l | 0)); return this; }
+  setClarity(c) { this.opts.clarity = c; this._applyClarity(); return this; }
+  setViscosity(v) { this.opts.viscosity = v; return this; }
+  setDebug(i) { this.shared.uDebug.value = i; return this; }
+  setSun(az, el, first) {
+    this.opts.sunAzimuth = az; this.opts.sunElevation = el; const a = az * Math.PI / 180, e = Math.max(6, Math.min(80, el)) * Math.PI / 180;
+    this.shared.uSun.value.set(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e));
+    // 低い太陽ほど暖かく弱い
+    const t = Math.min(1, Math.max(0, (Math.sin(e) - 0.08) / 0.62)); const s = Math.pow(t, 0.6);
+    this.shared.uSunColor.value.setRGB(2.55 * (0.42 + 0.58 * s), 2.32 * (0.24 + 0.76 * s), 2.02 * (0.11 + 0.89 * s));
+    const z = this.P.sky.uniforms; z.uZenith.value.setRGB(0.185 + 0.03 * (1 - s), 0.315 * (0.72 + 0.28 * s), 0.52 * (0.70 + 0.30 * s)); z.uHorizon.value.setRGB(0.70 + 0.12 * (1 - s), 0.745 * (0.80 + 0.20 * s), 0.775 * (0.68 + 0.32 * s)); z.uCloud.value = this.opts.cloud;
+    this._guard(() => this._run('sky', this.R.sky, {}));
+    if (!first) this._bakeLight(); return this;
+  }
+  _bakeLight() { this._guard(() => this._run('light', this.R.light, { tBedN: this.R.bed.textures[0], uScene: this.shared.uScene.value })); }
+  _applyClarity() { // 純水の吸収 + 沿岸の溶存有機物・懸濁粒子
+    const m = 1 - this.opts.clarity; this.shared.uAbsorb.value.set(0.34 + 1.5 * m, 0.0565 + 1.05 * m, 0.0092 + 1.9 * m); this.shared.uScatter.value.set(0.020 + 0.05 * m, 0.070 + 0.05 * m, 0.072 + 0.02 * m);
+  }
+  reset(water = true) {
+    this.time = 0; this.frame = 0; this.acc = 0; this._waves = []; this._waveN = 0; this._nextWave = 0.9;
+    if (water) { this.setScene(this.sceneName); return this; }
+    this._guard(() => {
+      const r = this.renderer; r.setClearColor(0x000000, 0); for (const t of [...this.R.foam, ...this.R.spray]) { r.setRenderTarget(t); r.clear(true, false, false); }
+      for (const t of this.R.ground) this._run('ground', t, { tState: this.R.state[0].texture, tGround: null, uInit: 1, uSea: 0, uScene: this.shared.uScene.value });
+    });
+    this._step(1 / 60, 1); return this;
+  }
+
+  _emitWaves() {
+    const L = LEVELS[this.opts.level];
+    while (this._nextWave < this.time + 3) {
+      const n = this._waveN++, s = this.opts.seed * 53; const r = (k) => hash(n * 7 + k + s);
+      const group = 0.80 + 0.26 * Math.sin(n * 1.9 + s) + 0.24 * (r(1) - 0.5); // 波群
+      const H = L.H * (this.sceneName === 'rock' ? 0.76 : 1);
+      this._waves.push({ t: this._nextWave, a: H * group, w: L.w * (0.85 + 0.4 * r(2)), p: r(3) * 6.283, d: L.skew * (0.5 + r(4)), b: L.back });
+      if (r(5) > 0.55) this._waves.push({ t: this._nextWave + L.T * (0.36 + 0.2 * r(6)), a: H * 0.34 * r(7), w: L.w * 0.7, p: r(8) * 6.283, d: L.skew, b: 0.1 });
+      this._nextWave += L.T * (0.82 + 0.36 * r(9));
+    }
+    this._waves = this._waves.filter((w) => w.t > this.time - 4.5);
+    const near = [...this._waves].sort((a, b) => Math.abs(a.t - this.time) - Math.abs(b.t - this.time)).slice(0, 5); const U = this.P.swe.uniforms;
+    for (let i = 0; i < 5; i++) { const w = near[i]; if (w) { U.uWave.value[i].set(w.t, w.a, w.w, w.p); U.uWaveB.value[i].set(w.d, 0, w.b, 0); } else U.uWave.value[i].set(-100, 0, 1, 0); }
+  }
+
+  _step(dt, sub) {
+    const R = this.R, ph = this.phys, L = LEVELS[this.opts.level], vis = this.opts.viscosity, s = this.shared.uScene.value;
+    this._emitWaves();
+    this._guard(() => {
+      const U = this.P.swe.uniforms; U.uG.value = ph.g; U.uNu.value = ph.nu * vis; U.uCf.value = ph.cf; U.uKs.value = ph.ks; U.uRetain.value = ph.retain * Math.sqrt(vis); U.uEvap.value = ph.evap; U.uEddy.value = 0.0032 + 2e-6 * vis; U.uDt.value = dt / sub; U.tGround.value = R.ground[0].texture;
+      for (let i = 0; i < sub; i++) { this._run('swe', R.state[1], { tState: R.state[0].texture, uTime: this.time + dt * (i / sub) }); R.state.reverse(); }
+      this.time += dt; this.frame++;
+      const st = R.state[0].texture;
+      this._run('ground', R.ground[1], { tState: st, tGround: R.ground[0].texture, uDt: dt, uKs: ph.ks, uDrain: ph.drain, uDry: ph.dry, uInit: 0, uSea: 0, uScene: s }); R.ground.reverse();
+      this._run('foam', R.foam[1], { tState: st, tFoam: R.foam[0].textures[0], tFlowUV: R.foam[0].textures[1], tFlowUF: R.foam[0].textures[2], uDt: dt, uTime: this.time, uFoamGain: L.foam, uFoamLife: ph.foamLife, uSilt: ph.silt * (this.opts.level / 3 + 0.25), uScene: s }); R.foam.reverse();
+      if (this.spray.visible) { this._run('spray', R.spray[1], { tPos: R.spray[0].textures[0], tVel: R.spray[0].textures[1], tState: st, tSurf: R.surf.texture, uDt: dt, uSpray: L.spray * (s ? 1 : 0.35), uFrame: this.frame }); R.spray.reverse(); }
+    });
+  }
+  _compose() {
+    const R = this.R, L = LEVELS[this.opts.level];
+    this._guard(() => {
+      this._run('ripple', R.ripple, { uTime: this.time });
+      this._run('surface', R.surf, { tState: R.state[0].texture, tBedN: R.bed.textures[0], tRipple: R.ripple.texture, tFlowUV: R.foam[0].textures[1], tFoam: R.foam[0].textures[0], tFlowUF: R.foam[0].textures[2], tFoamTex: R.foamTex.texture, uTime: this.time, uRipple: L.ripple });
+      const r = this.renderer; r.setRenderTarget(R.caustic); r.setClearColor(0x000000, 0); r.clear(true, false, false); r.render(this._cScene, this._qCam);
+    });
+    const S = this.shared; S.tFoam.value = R.foam[0].textures[0]; S.tFlowUV.value = R.foam[0].textures[1]; S.tFlowUF.value = R.foam[0].textures[2]; S.tGround.value = R.ground[0].texture; S.uTime.value = this.time; S.uExposure.value = this.opts.exposure;
+    this._sprayU.tPos.value = R.spray[0].textures[0]; this._sprayU.tVel.value = R.spray[0].textures[1];
+  }
+
+  /** dt 秒進めて描画用テクスチャを更新する */
+  update(dt, camera) {
+    const h = 1 / 60; this.spray.visible = LEVELS[this.opts.level].spray > 0; this.acc = Math.min(this.acc + dt, 2.5 * h);
+    let did = false; while (this.acc >= h * 0.98) { this._step(h, this.q.sub); this.acc -= h; did = true; }
+    if (did || !this._ready) { this._compose(); this._ready = true; }
+    if (camera) this.setView(camera);
+  }
+  setView(camera) { this.updateWorldMatrix(true, false); camera.updateMatrixWorld(); this.shared.uCam.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(this.shared.uInvModel.value.copy(this.matrixWorld).invert()); }
+
+  dispose() { this._dead = true; this.renderer.domElement.removeEventListener('webglcontextrestored', this._onRestore); for (const d of this._disposables) d.dispose(); this._disposables = []; this.removeFromParent(); }
+}

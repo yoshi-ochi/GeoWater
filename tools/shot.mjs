@@ -1,0 +1,23 @@
+// 使い方: node tools/shot.mjs 出力名 '[{"scene":"sand","level":2,"t":[6,7],"views":["oblique"],"debug":0}]' [幅] [高さ] [列]
+import puppeteer from 'puppeteer-core'; import sharp from 'sharp'; import fs from 'node:fs';
+const [, , name, spec, W = 640, H = 420, C = 3] = process.argv; const w = +W, h = +H, cols = +C; fs.mkdirSync('shots', { recursive: true });
+const ws = fs.existsSync('shots/ws.txt') && fs.readFileSync('shots/ws.txt', 'utf8'); const b = (ws && await puppeteer.connect({ browserWSEndpoint: ws, defaultViewport: null }).catch(() => null)) || await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, userDataDir: process.env.TEMP + '/geowater-chrome', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--hide-scrollbars'] });
+const tiles = []; const p = await b.newPage(); setTimeout(async () => { console.log("時間切れ"); await p.close().catch(() => {}); process.exit(2); }, 55000).unref(); await p.setViewport({ width: w, height: h });
+p.on('console', (m) => { if (['error', 'warn', 'warning'].includes(m.type())) console.log(m.type(), m.text().slice(0, 1500)); }); p.on('pageerror', (e) => console.log('ERR', e.message));
+try {
+  for (const s of JSON.parse(spec)) {
+    const u = new URLSearchParams({ scene: s.scene, level: s.level, quality: s.quality || 'medium', ...(s.sun ? { 'sun-azimuth': s.sun[0], 'sun-elevation': s.sun[1] } : {}), ...(s.clarity != null ? { clarity: s.clarity } : {}), ...(s.seed ? { seed: s.seed } : {}) });
+    const t0 = Date.now(); await p.goto('http://localhost:5188/shot.html?' + u, { waitUntil: 'domcontentloaded' }); await p.waitForFunction('window.ready', { timeout: 60000 }); let now = 0;
+    for (const t of s.t) {
+      await p.evaluate((d) => { w.advance(d); const g = w.renderer.getContext(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); }, t - now); now = t;
+      for (const v of s.views) {
+        await p.evaluate((v, d) => { w.water.setDebug(d); w.setView(v, true); w.draw(); }, v, s.debug || 0);
+        const png = Buffer.from((await p.evaluate(() => w.canvas.toDataURL('image/png'))).split(',')[1], 'base64');
+        const lab = `${s.scene} L${s.level} t${t} ${typeof v === 'string' ? v : 'custom'}`; const bg = await sharp({ create: { width: w, height: h, channels: 3, background: '#c6cdc8' } }).png().toBuffer();
+        tiles.push(await sharp(bg).composite([{ input: png }, { input: Buffer.from(`<svg width="${w}" height="18"><rect width="190" height="17" fill="#223" opacity=".55"/><text x="4" y="13" font-size="12" font-family="Arial" fill="#eee">${lab}</text></svg>`), top: 0, left: 0 }]).png().toBuffer());
+      }
+    }
+    console.log(s.scene, s.level, 'time', Date.now() - t0, 'ms');
+  }
+  const r = Math.ceil(tiles.length / cols); await sharp({ create: { width: w * cols, height: h * r, channels: 3, background: '#223' } }).composite(tiles.map((input, i) => ({ input, left: (i % cols) * w, top: Math.floor(i / cols) * h }))).jpeg({ quality: 90 }).toFile(`shots/${name}.jpg`);
+} finally { await p.close(); if (b.process()) await b.close(); else b.disconnect(); }
