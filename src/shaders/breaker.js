@@ -92,9 +92,10 @@ void main() {
     Tf *= mix(2.4, 1.0, smoothstep(0.0, 0.5, P)); e += uDt / Tf; if (e < 3.0) { if (Bu.x >= 0.0 && Bd.x >= 0.0) e = mix(e, 0.5 * (Bu.x + Bd.x) + uDt / Tf, 0.30); P = mix(P, 0.5 * (Bu.y + Bd.y), 0.15); }
   }
   // 岩で列が乱れた所、陸の段差、弱い段差では普通の水面に戻す
-  float ragged = abs(Au.x - Ad.x) * float(n) / (4.0 * float(o_)); float rise = S(xn + J * 1.2, z).w - yt;
+  float ragged = max(abs(Au.x - Ad.x) * float(n) / (4.0 * float(o_)), uRock == 1 && N1.x < 1.5 && N2.x < 1.5 ? max(abs(N1.x - N2.x), max(abs(N1.x - A.x), abs(N2.x - A.x)) * 1.5) * float(n) / 4.0 : 0.0); if (uRock == 1) ragged = max(ragged, 0.55 * abs(N1.y - N2.y) * float(n) / 4.0); float rise = S(xn + J * 1.2, z).w - yt;
   float tgt = e < 0.0 ? 0.0 : smoothstep(-0.05, 0.30, e) * smoothstep(0.12, 0.30, st) * smoothstep(0.011, 0.026, J) * (uRock == 1 ? smoothstep(1.5, 0.7, ragged) : smoothstep(4.0, 2.0, ragged)) * smoothstep(0.75, 0.30, rise / max(J, 0.01)) * step(-1.0, xn) * smoothstep(0.35 * J, 0.75 * J, S(xn - J * 0.8, z).x) * smoothstep(0.030, -0.005, bed); // 汀線を越えたら薄い打ち上げに戻す
   float w = mix(B.z, 0.5 * (Bu.z + Bd.z), uRock == 1 ? 0.40 : 0.62); w += (tgt - w) * (1.0 - exp(-uDt * (tgt > w ? 18.0 : 9.0)));
+  if (uRock == 1) w = min(w, min(texelFetch(tFrB, ivec2(c.x, (c.y + 1) % n), 0).z, texelFetch(tFrB, ivec2(c.x, (c.y - 1 + n) % n), 0).z) + 0.07); // 1 列だけ飛び出さないよう、強さの変わり方に上限を置く
   if (xn > 0.97 || (e > 1.0 && J < 0.006)) xn = 2.0;
   outA = vec4(xn, yc, yt, v); outB = vec4(e, P, xn > 1.5 ? 0.0 : w, J);
 }`;
