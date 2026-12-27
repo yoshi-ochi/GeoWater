@@ -70,7 +70,7 @@ void main() {
       float z = r.x * 2.0 - 1.0; Front f = getFront(m, z);
       if (f.w > 0.06 && f.e > 0.05 && f.e < 9.0 && f.x < 1.2) {
         float q = mix(0.12, 0.97, r.y), wh = curlFoam(f, q, 1.0) * f.w * smoothstep(0.012, 0.05, f.J), sg = sqrt(9.81 * f.J); vec4 n = textureLod(tEddy, vec2(q * 0.35, z * 0.9 + uTime * 0.2), 2.0); float lump = smoothstep(-0.5, 0.9, n.x + n.y); // 水はかたまりごとに千切れる
-        vec2 a = curveAt(q, f.e, f.P); vec3 jt = jetAt(a, f.e, f.P); float ps = wh * uSpray * 0.42 * (0.25 + 1.3 * lump) * smoothstep(7.0, 1.2, f.e), pf = wh * uFoamGain * 0.30;
+        vec2 a = curveAt(q, f.e, f.P); vec3 jt = jetAt(a, f.e, f.P); float ps = wh * uSpray * 0.42 * (0.25 + 1.3 * lump) * smoothstep(7.0, 1.2, f.e), pf = wh * uFoamGain * 0.75;
         if (r.z < ps) {
           vec2 a2 = curveAt(q + 0.01, f.e, f.P); vec2 tg = a2 - a, nn = normalize(vec2(-tg.y, tg.x) + 1e-5); float k = r2.x * r2.x;
           P = vec4(f.x + a.x * f.J, f.yt + a.y * (f.yc - f.yt), z, 1.4); P.xy += nn * 0.004; V.xyz = vec3(f.v + jt.x * sg, jt.y * sg, 0.0); V.xy += nn * sg * (0.10 + 0.85 * k * (0.4 + lump)); V.xyz += (r3 - 0.5) * vec3(0.55, 0.45, 0.75) * sg; V.y += sg * 0.25 * lump * r2.z; V.w = float(SPRAY) + 0.98 * r2.y;

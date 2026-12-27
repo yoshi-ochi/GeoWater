@@ -367,9 +367,9 @@ export const SPRAY_VS = COMMON + KIND + PT + /* glsl */`uniform sampler2D tSurf,
 flat out vec4 vS; flat out vec4 vC; flat out float vD;
 void main() {
   ivec2 c = cell(); vec4 P = texelFetch(tPos, c, 0); vec4 V = texelFetch(tVel, c, 0); if (P.w <= 0.0 || int(V.w) != SPRAY) CULL
-  float s = fract(V.w) / 0.98, r = dropR(s); vec4 a = uMVP * vec4(P.xyz, 1.0), b = uMVP * vec4(P.xyz - V.xyz * 0.0045, 1.0); if (a.w < 0.02) CULL
+  float s = fract(V.w) / 0.98, r = dropR(s); vec4 a = uMVP * vec4(P.xyz, 1.0), b = uMVP * vec4(P.xyz - V.xyz * 0.0030, 1.0); if (a.w < 0.02) CULL
   vec2 pa = a.xy / a.w * uRes * 0.5, pb = b.xy / b.w * uRes * 0.5, d = pa - pb; float l = length(d), dist = length(uCam - P.xyz), R = r / (dist * uPixel), R1 = max(R, 0.62);
-  vS = vec4(l > 0.01 ? d / l : vec2(1.0, 0.0), min(l, 26.0) * 0.5, R1); vD = dist; float half_ = vS.z + R1 + 0.7;
+  vS = vec4(l > 0.01 ? d / l : vec2(1.0, 0.0), min(l, 9.0 + 2.0 * R1) * 0.5, R1); vD = dist; float half_ = vS.z + R1 + 0.7;
   float dep = P.y - textureLod(tSurf, toUV(P.xz), 0.0).w; float ao = mix(0.62, 1.0, smoothstep(0.0, 0.06, dep));
   vC = vec4(ao, min(1.0, R * R / (R1 * R1)) * R1 * 1.9 / (vS.z + R1 * 1.9) , smoothstep(1.6, 3.4, R), s);
   gl_Position = vec4((pa + pb) * 0.5 / (uRes * 0.5) * a.w, a.z, a.w); gl_PointSize = half_ * 2.0;
