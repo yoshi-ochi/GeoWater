@@ -282,6 +282,7 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
     if (uDebug == 1) col = mix(vec3(0.30, 0.25, 0.19), vec3(0.05, 0.28, 0.42), sat(h / 0.12)) + vec3(0.1, 0.25, 0.25) * step(4e-4, h);
     if (uDebug == 2) col = mix(vec3(0.42, 0.33, 0.21), vec3(0.06, 0.16, 0.25), G.x) + vec3(0.0, 0.16, 0.2) * cover;
     if (uDebug == 3) col = vec3(0.05, 0.07, 0.10) + vec3(0.75, 0.62, 0.42) * textureLod(tMap, uv, 0.0).g + vec3(0.05, 0.30, 0.42) * F.y + vec3(0.3, 0.0, 0.1) * F.x;
+    if (uDebug == 5) { vec2 g = vec2(p.x + 1.25, p.y + 1.0) * 20.0, d = abs(fract(g + 0.5) - 0.5) / max(fwidth(g), 1e-4); col = mix(col * 0.35 + vec3(0.05, 0.07, 0.09), vec3(0.45, 0.85, 0.80), smoothstep(1.3, 0.4, min(d.x, d.y))); } // 格子(実際の網目の 8 本に 1 本)
     if (uDebug == 4) col = vec3(0.45, 0.45, 0.42) * (0.25 + 0.75 * max(dot(normalize(vec3(-s.x, 1.0, -s.y)), uSun), 0.0));
   }
   return col;

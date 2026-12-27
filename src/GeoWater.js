@@ -11,7 +11,7 @@ export const SCENES = { sand: 0, rock: 1 };
 
 // 波の 3 段階。H = 沖での波高[m], T = 周期[s], w = 波形の幅[s]
 export const LEVELS = {
-  1: { H: 0.015, T: 2.7, w: 0.42, ripple: 0.70, foam: 0.75, spray: 0.35, back: 0.25, skew: 0.10 },
+  1: { H: 0.030, T: 2.7, w: 0.34, ripple: 0.95, foam: 0.75, spray: 0.5, back: 0.25, skew: 0.10 },
   2: { H: 0.052, T: 2.9, w: 0.30, ripple: 1.0, foam: 1.0, spray: 0.8, back: 0.30, skew: 0.12 },
   3: { H: 0.115, T: 3.9, w: 0.27, ripple: 1.25, foam: 1.1, spray: 1.3, back: 0.30, skew: 0.09 },
 };

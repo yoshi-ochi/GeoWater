@@ -6,7 +6,7 @@ const tiles = []; const p = await b.newPage(); setTimeout(async () => { console.
 p.on('console', (m) => { if (['error', 'warn', 'warning'].includes(m.type())) console.log(m.type(), m.text().slice(0, 1500)); }); p.on('pageerror', (e) => console.log('ERR', e.message));
 try {
   for (const s of JSON.parse(spec)) {
-    const u = new URLSearchParams({ scene: s.scene, level: s.level, quality: s.quality || 'medium', ...(s.sun ? { 'sun-azimuth': s.sun[0], 'sun-elevation': s.sun[1] } : {}), ...(s.clarity != null ? { clarity: s.clarity } : {}), ...(s.breaker != null ? { breaker: s.breaker } : {}), ...(s.seed ? { seed: s.seed } : {}) });
+    const u = new URLSearchParams({ scene: s.scene, level: s.level, quality: s.quality || 'medium', ...(s.sun ? { 'sun-azimuth': s.sun[0], 'sun-elevation': s.sun[1] } : {}), ...(s.clarity != null ? { clarity: s.clarity } : {}), ...(s.breaker != null ? { breaker: s.breaker } : {}), ...(s.seed ? { seed: s.seed } : {}), ...(s.override ? { override: JSON.stringify(s.override) } : {}) });
     const t0 = Date.now(); await p.goto('http://localhost:5188/shot.html?' + u, { waitUntil: 'domcontentloaded' }); await p.waitForFunction('window.ready', { timeout: 60000 }); let now = 0;
     for (const t of s.t) {
       await p.evaluate((d) => { w.advance(d); const g = w.renderer.getContext(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); }, t - now); now = t;
