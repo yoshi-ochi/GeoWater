@@ -219,6 +219,19 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
   }
   float nv = dot(Nw, V); if (nv < 0.03) { Nw = normalize(Nw + V * (0.03 - nv)); nv = 0.03; }
 
+  // ---- 泡: 気泡の塊ひとつずつの丸みから、覆う範囲・向き・厚みを求める ----
+  float ml = lodM(float(textureSize(tMap, 0).y) * 0.5); vec4 fm = textureLod(tMap, uv, ml);
+  float op = 0.0; vec3 fcol = vec3(0.0); if (fm.g > 0.01) {
+    vec2 px = exp2(ml) / vec2(textureSize(tMap, 0)), wd = 2.0 * px * DOM_SIZE; float den = textureLod(tMap, uv, max(3.6, ml)).g, low = textureLod(tMap, uv, max(2.5, ml)).r;
+    vec2 gb = vec2(textureLod(tMap, uv + vec2(px.x, 0.0), ml).r - textureLod(tMap, uv - vec2(px.x, 0.0), ml).r, textureLod(tMap, uv + vec2(0.0, px.y), ml).r - textureLod(tMap, uv - vec2(0.0, px.y), ml).r) / wd * 0.0021;
+    vec3 nf = normalize(Nw - vec3(gb.x, 0.0, gb.y) * 1.0); float thick = smoothstep(0.30, 0.90, den), fresh = fm.b / max(fm.g, 0.05);
+    float wrap = max((dot(nf, uSun) + 0.45) / 1.45, 0.0), back = pow(max(dot(-V, uSun), 0.0), 2.0); float cav = mix(0.58, 1.0, smoothstep(-0.20, 0.25, fm.r - low * 0.85));
+    vec3 alb = mix(vec3(0.42, 0.455, 0.465), vec3(0.655, 0.665, 0.655), thick * (0.6 + 0.4 * fresh));
+    fcol = alb * cav * (uSunColor * wrap * mix(textureLod(tBedL, uv, 4.0).x, 1.0, 0.35) * 0.78 + irradiance(normalize(nf + vec3(0.0, 0.3, 0.0))) * mix(bl.y, 1.0, 0.5) + uSunColor * back * 0.10);
+    vec3 Hf = normalize(V + uSun); fcol += uSunColor * 0.05 * pow(max(dot(nf, Hf), 0.0), 40.0) + skyL(reflect(-V, nf), 4.0) * 0.05; // 泡の膜の小さな照り
+    op = fm.g * mix(0.30, 0.96, smoothstep(0.12, 0.70, den)) * mix(0.75, 1.0, cover); if (uScene == 1) { vec2 bs = textureLod(tBedN, uv, 1.0).xy; float st = smoothstep(0.9, 1.8, length(bs)) * smoothstep(0.020, 0.006, h); if (st > 0.01) { vec4 g = DET(vec2(abs(bs.x) > abs(bs.y) ? p.y : p.x, vPos.y * 0.45 + uTime * 0.16) * 2.6, 2.6); op *= mix(1.0, smoothstep(0.42, 0.72, 0.5 * g.z + 0.5 * g.w) * 0.9, st); } } op = sat(op); op = op > 0.93 ? 1.0 : op;
+  }
+  if (op > 0.99 && uDebug == 0) return fcol; // 厚い泡の下は見えないので計算しない
   // ---- 乾いた面 / 湿った面 ----
   vec3 irr = vec3(0.0); float ndl = 0.0; if (bare) { irr = irradiance(m.n) * bl.y; ndl = max(dot(m.n, uSun), 0.0); }
   vec3 dryC = m.albedo * (uSunColor * ndl * bl.x + irr);
@@ -262,18 +275,7 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
     vec3 water = under * (1.0 - fr) + sky * fr + uSunColor * spec / (1.0 + spec / mix(uScene == 1 ? 1.6 : 2.4, uScene == 1 ? 0.24 : 0.32, thin)) * PI * 0.55 * bl.x * (1.0 - 0.75 * cw);
     col = mix(dryC, water, cover);
   }
-  // ---- 泡: 気泡の塊ひとつずつの丸みから、覆う範囲・向き・厚みを求める ----
-  float ml = lodM(float(textureSize(tMap, 0).y) * 0.5); vec4 fm = textureLod(tMap, uv, ml);
-  if (fm.g > 0.01) {
-    vec2 px = exp2(ml) / vec2(textureSize(tMap, 0)), wd = 2.0 * px * DOM_SIZE; float den = textureLod(tMap, uv, max(3.6, ml)).g, low = textureLod(tMap, uv, max(2.5, ml)).r;
-    vec2 gb = vec2(textureLod(tMap, uv + vec2(px.x, 0.0), ml).r - textureLod(tMap, uv - vec2(px.x, 0.0), ml).r, textureLod(tMap, uv + vec2(0.0, px.y), ml).r - textureLod(tMap, uv - vec2(0.0, px.y), ml).r) / wd * 0.0021;
-    vec3 nf = normalize(Nw - vec3(gb.x, 0.0, gb.y) * 1.0); float thick = smoothstep(0.30, 0.90, den), fresh = fm.b / max(fm.g, 0.05);
-    float wrap = max((dot(nf, uSun) + 0.45) / 1.45, 0.0), back = pow(max(dot(-V, uSun), 0.0), 2.0); float cav = mix(0.58, 1.0, smoothstep(-0.20, 0.25, fm.r - low * 0.85));
-    vec3 alb = mix(vec3(0.42, 0.455, 0.465), vec3(0.655, 0.665, 0.655), thick * (0.6 + 0.4 * fresh));
-    vec3 fcol = alb * cav * (uSunColor * wrap * mix(textureLod(tBedL, uv, 4.0).x, 1.0, 0.35) * 0.78 + irradiance(normalize(nf + vec3(0.0, 0.3, 0.0))) * mix(bl.y, 1.0, 0.5) + uSunColor * back * 0.10);
-    vec3 Hf = normalize(V + uSun); fcol += uSunColor * 0.05 * pow(max(dot(nf, Hf), 0.0), 40.0) + skyL(reflect(-V, nf), 4.0) * 0.05; // 泡の膜の小さな照り
-    float op = fm.g * mix(0.30, 0.96, smoothstep(0.12, 0.70, den)) * mix(0.75, 1.0, cover); if (uScene == 1) { vec2 bs = textureLod(tBedN, uv, 1.0).xy; float st = smoothstep(0.9, 1.8, length(bs)) * smoothstep(0.020, 0.006, h); if (st > 0.01) { vec4 g = DET(vec2(abs(bs.x) > abs(bs.y) ? p.y : p.x, vPos.y * 0.45 + uTime * 0.16) * 2.6, 2.6); op *= mix(1.0, smoothstep(0.42, 0.72, 0.5 * g.z + 0.5 * g.w) * 0.9, st); } } col = mix(col, fcol, sat(op));
-  }
+  col = mix(col, fcol, op);
   if (uDebug > 0) {
     if (uDebug == 1) col = mix(vec3(0.30, 0.25, 0.19), vec3(0.05, 0.28, 0.42), sat(h / 0.12)) + vec3(0.1, 0.25, 0.25) * step(4e-4, h);
     if (uDebug == 2) col = mix(vec3(0.42, 0.33, 0.21), vec3(0.06, 0.16, 0.25), G.x) + vec3(0.0, 0.16, 0.2) * cover;

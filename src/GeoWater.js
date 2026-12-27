@@ -21,7 +21,7 @@ const BASE_SLOPE = 0.138, ss = (a, b, x) => { const t = Math.min(1, Math.max(0, 
 
 export const QUALITY = {
   low: { n: 192, sub: 13, surf: 384, bed: 1024, mesh: 224, caustic: 384, grains: 224, map: 1024 },
-  medium: { n: 256, sub: 17, surf: 512, bed: 2048, mesh: 320, caustic: 512, grains: 340, map: 1536 },
+  medium: { n: 256, sub: 17, surf: 512, bed: 2048, mesh: 320, caustic: 512, grains: 320, map: 1280 },
   high: { n: 320, sub: 21, surf: 768, bed: 2048, mesh: 448, caustic: 768, grains: 512, map: 2048 },
 };
 
