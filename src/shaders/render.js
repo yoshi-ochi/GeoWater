@@ -225,6 +225,7 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
     float al = abs(Nw.x) > abs(Nw.z) ? p.y : p.x, up1 = smoothstep(0.80, 0.55, Nw.y); vec2 fq = mix(vec2(p.y, vPos.x - uTime * 0.35), vec2(al, vPos.y * 0.85 + uTime * 0.50), step(0.5, up1)); float lf = lodM(2.1 * float(textureSize(tFoamTex, 0).x)), e = max(0.0040, gPx);
 #define LUMP(q) (0.50 * textureLod(tFoamTex, (q) * 1.7 + vec2(0.17, uTime * 0.11), max(lf, 4.0)).w + 0.33 * textureLod(tFoamTex, (q) * 3.1, max(lf + 0.5, 3.0)).w + 0.17 * textureLod(tFoamTex, (q) * vec2(5.3, 4.6) + vec2(0.31, uTime * 0.23), max(lf + 1.3, 2.4)).w)
     float cl = LUMP(fq), th = 0.72 - 0.42 * sat(cov * 1.15); sb = (vec3(LUMP(fq + vec2(e, 0.0)) - cl, LUMP(fq + vec2(0.0, e)) - cl, 0.0) / e * 0.050) * stp; sb = abs(Nw.x) > abs(Nw.z) ? vec3(0.0, sb.y, sb.x) : vec3(sb.x, sb.y, 0.0);
+    float nr = smoothstep(2.2, 0.2, lf); if (nr > 0.01) { float a = textureLod(tFoamTex, fq * vec2(6.1, 5.2) + vec2(0.13, uTime * 0.21), max(lf + 1.5, 0.0)).z, b = textureLod(tFoamTex, fq * vec2(11.7, 10.3) + vec2(0.63, 0.29), max(lf + 2.5, 0.0)).z; cl += nr * ((a - 0.5) * 0.26 + (b - 0.5) * 0.16); } // 接写: 縁を細かな気泡でほぐす
     fm.g = mix(fm.g, smoothstep(th - 0.14, th + 0.16, cl), stp); fm.r = mix(fm.r, (cl - 0.5) * 2.2 + 0.36, stp); fm.b = mix(fm.b, fm.g * 0.8, stp); }
   float op = 0.0; vec3 fcol = vec3(0.0); if (fm.g > 0.01) {
     vec2 px = exp2(ml) / vec2(textureSize(tMap, 0)), wd = 2.0 * px * DOM_SIZE; float den = textureLod(tMap, uv, max(3.6, ml)).g, low = textureLod(tMap, uv, max(2.5, ml)).r;

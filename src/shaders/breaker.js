@@ -34,6 +34,7 @@ float curlThick(Front f, float q) { vec4 c = curve4(q, max(f.e, 0.0), f.P); retu
 
 // 巻き込みを含む水面の位置。x0 は巻き込む前の(計算格子上の)岸沖位置
 export const BREAKER_SURF = /* glsl */`
+uniform int uScene;
 float etaAt(vec2 p) { return textureLod(tSurf, toUV(p), 0.0).w; }
 vec3 curlPos(vec2 p0, float eta, out vec3 info) { // info = (巻き込みの割合, 白さ, 厚み)
   vec3 P = vec3(p0.x, eta, p0.y); info = vec3(0.0, 0.0, 1.0);
@@ -43,7 +44,7 @@ vec3 curlPos(vec2 p0, float eta, out vec3 info) { // info = (巻き込みの割�
     vec3 C = vec3(f.x + r.x * f.J, f.yt + r.y * (f.yc - f.yt), p0.y);
     float ah = smoothstep(0.76, 0.90, q); if (ah > 0.0) C.y = mix(C.y, etaAt(vec2(C.x, p0.y)) + r.y * f.J, ah);
     if (fo > 0.01) { // 渦で盛り上がる塊
-      vec2 a = vec2(q * CURL_LEN * f.J - uTime * 0.30, p0.y); float n = 1.1 * textureLod(tFoamTex, a * 1.1, 5.0).w + 0.75 * textureLod(tFoamTex, a * 2.1 + vec2(0.4 + uTime * 0.13, 0.4), 4.3).w + 0.35 * textureLod(tFoamTex, a * 3.7 + 0.1, 3.4).w - 1.05; vec2 nn = q < 0.30 ? vec2(0.15, 1.0) : normalize(vec2(1.0, 0.75)); C.xy += nn * n * fo * f.J * 0.36;
+      vec2 a = vec2(q * CURL_LEN * f.J - uTime * 0.30, p0.y); float n = 1.1 * textureLod(tFoamTex, a * 1.1, 5.0).w + 0.75 * textureLod(tFoamTex, a * 2.1 + vec2(0.4 + uTime * 0.13, 0.4), 4.3).w + 0.35 * textureLod(tFoamTex, a * 3.7 + 0.1, 3.4).w - 1.05; vec2 nn = q < 0.30 ? vec2(0.15, 1.0) : normalize(vec2(1.0, 0.75)); C.xy += (uScene == 1 ? vec2(0.0, 1.0) : nn) * n * fo * f.J * (uScene == 1 ? 0.24 : 0.36); // 岩の上では横へ押し出さず、面どうしの突き抜けを防ぐ
     }
     P = mix(P, C, W); info = vec3(max(info.x, W * smoothstep(0.17, 0.30, q) * smoothstep(0.86, 0.72, q)), max(info.y, fo * W), min(info.z, mix(1.0, curlThick(f, q), W)));
   }
