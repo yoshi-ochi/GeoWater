@@ -75,7 +75,7 @@ void main() {
           vec2 a2 = curveAt(q + 0.01, f.e, f.P); vec2 tg = a2 - a, nn = normalize(vec2(-tg.y, tg.x) + 1e-5); float k = r2.x * r2.x;
           P = vec4(f.x + a.x * f.J, f.yt + a.y * (f.yc - f.yt), z, 2.0); P.xy += nn * 0.004; V.xyz = vec3(f.v + jt.x * sg, jt.y * sg, 0.0); V.xy += nn * sg * (0.10 + 0.85 * k * (0.4 + lump)); vec3 jt2 = hash3(ivec2(floor(vec2(q * 26.0, z * 30.0))), int(floor(uTime * 16.0 + r3.z * 0.3))) - 0.5; V.xyz += (jt2 * vec3(0.55, 0.60, 0.85) * (0.3 + 0.7 * r3.x) + (r3 - 0.5) * 0.16) * sg; V.y += sg * 0.25 * lump * r2.z; V.w = float(SPRAY) + 0.98 * r2.y;
         } else if (r.z < ps + pf) {
-          float x0 = f.x + (q * CURL_LEN - CURL_BACK) * f.J; P = vec4(x0, 0.0, z, uFoamLife * (0.25 - 0.85 * log(1.0 - 0.96 * r2.x))); V = vec4(f.v, 0.001, 0.0, float(FOAM) + 0.98 * r2.y);
+          float x0 = f.x + (q * CURL_LEN - CURL_BACK) * f.J; P = vec4(x0, 0.0, z, uFoamLife * (0.16 + 0.55 * r2.x + 2.3 * pow(r2.x, 7.0))); V = vec4(f.v, 0.001, 0.0, float(FOAM) + 0.98 * r2.y);
         }
       }
     } else { // 岩への衝突、段波、遡上の先端、浮いてきた気泡
@@ -85,7 +85,7 @@ void main() {
         P = vec4(p.x, textureLod(tSurf, uv, 0.0).w + 0.004, p.y, 2.0); // 水の筋ごとに向きと勢いをそろえる。筋の中は速さだけが違うので、根元から先へ連なって伸びてからちぎれる
         ivec2 id = ivec2(floor(p * 34.0)); int tk = int(floor(uTime * 14.0 + hash3(id, 5).x)); vec3 j1 = hash3(id, tk), j2 = hash3(id + 911, tk); float pw = pow(j1.x, 1.4) * (0.50 + 0.75 * fin), al = 0.12 + 0.88 * pow(k, 1.6); if (j2.y < 0.30) { outP = vec4(0.0); outV = vec4(0.0); return; }
         V.xyz = vec3(u.x, 0.0, u.y) * 0.42 + (n * 0.30 * j2.x + vec3(j1.y - 0.5, 0.0, j1.z - 0.5) * 0.62) * K.z * al * (0.4 + pw) + vec3(0.0, K.z * (0.22 + 0.95 * pw) * al, 0.0) + (r3 - 0.5) * 0.07 * K.z; V.w = float(SPRAY) + 0.98 * r2.y;
-      } else if (r2.z < K.x * uFoamGain * uDt) { P = vec4(p.x, 0.0, p.y, uFoamLife * (0.2 - 0.8 * log(1.0 - 0.96 * r2.x))); V = vec4(vel(textureLod(tState, uv, 0.0)), 0.0, float(FOAM) + 0.98 * r2.y); V = vec4(V.x, 0.001, V.y, V.w); }
+      } else if (r2.z < K.x * uFoamGain * uDt) { P = vec4(p.x, 0.0, p.y, uFoamLife * (0.14 + 0.55 * r2.x + 2.1 * pow(r2.x, 7.0))); V = vec4(vel(textureLod(tState, uv, 0.0)), 0.0, float(FOAM) + 0.98 * r2.y); V = vec4(V.x, 0.001, V.y, V.w); }
     }
   }
   outP = P; outV = V;

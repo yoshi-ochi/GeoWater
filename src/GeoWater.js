@@ -8,6 +8,8 @@ import * as WS from './shaders/white.js';
 import { waveTextures } from './wave-table.js';
 
 export const SCENES = { sand: 0, rock: 1 };
+// 太陽の既定の向き(方位, 高さ)。砂浜は沖側からの逆光で波が透け、岩礁は横からの光で岩の立体が出る
+const SUN = { sand: [243, 36], rock: [208, 42] };
 
 // 波の 3 段階。H = 沖での波高[m], T = 周期[s], w = 波形の幅[s]
 export const LEVELS = {
@@ -44,7 +46,7 @@ export class GeoWater extends THREE.Group {
     if (!renderer.extensions.has('EXT_color_buffer_float')) throw new Error('GeoWater: 浮動小数点テクスチャへの描画に未対応の端末です');
     renderer.extensions.get('OES_texture_float_linear');
     this.renderer = renderer;
-    this.opts = { scene: 'sand', level: 2, quality: 'medium', seed: 1, walls: true, sunAzimuth: 215, sunElevation: 40, clarity: 0.6, viscosity: 1, exposure: 0.62, maxPixels: 1.0e6, cloud: 0.45, ...opts };
+    this.opts = { scene: 'sand', level: 2, quality: 'medium', seed: 1, walls: true, clarity: 0.6, viscosity: 1, exposure: 0.62, maxPixels: 1.0e6, cloud: 0.45, ...opts }; this._sunAuto = this.opts.sunAzimuth == null && this.opts.sunElevation == null; { const d = SUN[this.opts.scene] || SUN.sand; this.opts.sunAzimuth ??= d[0]; this.opts.sunElevation ??= d[1]; }
     this.q = { ...(QUALITY[this.opts.quality] || QUALITY.medium), ...this.opts.override };
     this.time = 0; this.frame = 0; this.acc = 0; this._waves = []; this._nextWave = 0; this._waveN = 0; this.resolution = 1; this._v2 = new THREE.Vector2();
     { const b = this.opts.breaker, v = b in BREAKERS ? BREAKERS[b].xi : parseFloat(b); this.opts.breaker = Number.isFinite(v) ? v : null; } this.sceneName = this.opts.scene; this._sea();
@@ -195,7 +197,7 @@ export class GeoWater extends THREE.Group {
 
   // ---------------- 公開 API ----------------
   setScene(name) {
-    this.sceneName = name in SCENES ? name : 'sand'; this._sea(); const s = SCENES[this.sceneName]; this.opts.scene = this.sceneName; this.shared.uScene.value = s; this.phys = PHYS[s]; this.shared.uBase.value = s ? -0.42 : -0.29;
+    this.sceneName = name in SCENES ? name : 'sand'; this._sea(); const s = SCENES[this.sceneName]; this.opts.scene = this.sceneName; this.shared.uScene.value = s; this.phys = PHYS[s]; this.shared.uBase.value = s ? -0.42 : -0.29; if (this._sunAuto) { this.setSun(...SUN[this.sceneName], true); this._sunAuto = true; }
     const { bed } = this.q;
     this._guard(() => {
       const mk = () => new THREE.WebGLRenderTarget(bed * 1.125, bed, { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }); let tmp = mk();
@@ -224,6 +226,7 @@ export class GeoWater extends THREE.Group {
   setViscosity(v) { this.opts.viscosity = v; return this; }
   setDebug(i) { this.shared.uDebug.value = i; return this; }
   setSun(az, el, first) {
+    if (!first) this._sunAuto = false; // 明示された向きは場面を変えても保つ
     this.opts.sunAzimuth = az; this.opts.sunElevation = el; const a = az * Math.PI / 180, e = Math.max(6, Math.min(80, el)) * Math.PI / 180;
     this.shared.uSun.value.set(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e));
     // 低い太陽ほど暖かく弱い

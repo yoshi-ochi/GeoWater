@@ -9,12 +9,12 @@ const range = (id, val, fn, fmt = (x) => x) => { const e = $(id), o = e.parentEl
 let view = q.get('view') in VIEWS ? q.get('view') : 'oblique';
 const vb = group($('views'), Object.entries(VIEWS).map(([k, v]) => [k, v.label]), view, (v) => { view = v; w.setView(v); });
 w.orbit.onUser = () => { view = null; vb.forEach((b) => b.setAttribute('aria-pressed', false)); };
-group($('scene'), [['sand', '砂浜'], ['rock', '岩礁']], water.sceneName, (v) => { water.setScene(v); if (view) w.setView(view); });
-group($('level'), [[1, '凪'], [2, '中波'], [3, '荒波']], water.opts.level, (v) => water.setLevel(v));
+group($('scene'), [['sand', '砂浜'], ['rock', '岩礁']], water.sceneName, (v) => { water.setScene(v); el(water.opts.sunElevation); az(water.opts.sunAzimuth); if (view) w.setView(view); });
+group($('level'), [[1, '小波'], [2, '中波'], [3, '荒波']], water.opts.level, (v) => water.setLevel(v));
 const nm = (x) => x < 0.5 ? '崩れ' : x < 2.5 ? '巻き' : x < 3.3 ? '砕け寄せ' : '寄せ上がり';
 const xi = range('xi', Math.log(water.sea.xi), (v) => { water.setBreaker(Math.exp(v)); bb.forEach((b) => b.setAttribute('aria-pressed', false)); }, (v) => `${nm(Math.exp(v))} ${Math.exp(v).toFixed(1)}`);
 const bb = group($('breaker'), [[null, '標準'], ...Object.entries(BREAKERS).map(([k, b]) => [k, b.label.replace('波', '')])], q.get('breaker'), (v) => { water.setBreaker(v); xi(Math.log(water.sea.xi)); });
-range('el', water.opts.sunElevation, (v) => water.setSun(water.opts.sunAzimuth, v)); range('az', water.opts.sunAzimuth, (v) => water.setSun(v, water.opts.sunElevation));
+const el = range('el', water.opts.sunElevation, (v) => water.setSun(water.opts.sunAzimuth, v)); const az = range('az', water.opts.sunAzimuth, (v) => water.setSun(v, water.opts.sunElevation));
 range('clarity', water.opts.clarity, (v) => water.setClarity(v), (x) => Math.round(x * 100) + '%'); range('visc', 0, (v) => water.setViscosity(10 ** v), (x) => (10 ** x).toFixed(x < 1 ? 1 : 0) + '倍'); range('speed', 1, (v) => { w.speed = v; }, (x) => x.toFixed(2));
 $('debug').onchange = (e) => water.setDebug(+e.target.value); $('walls').onchange = (e) => water.setWalls(e.target.checked); $('reset').onclick = () => water.reset();
 $('play').onclick = () => { const p = w.toggleAttribute('paused'); $('play').textContent = p ? '再生' : '一時停止'; $('play').setAttribute('aria-pressed', p); };

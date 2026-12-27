@@ -268,7 +268,7 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
     }
     // 水面反射と太陽のきらめき
     float var = min(nvar * (uScene == 1 ? 0.55 : 0.30), uScene == 1 ? 0.30 : 0.10); float thin = smoothstep(0.0035, 0.0006, h); // 薄い膜は粒の凹凸を拾ってにじむ
-    float rough = sqrt(sq(0.055) + var + 0.020 * cw); float fr = fresnelW(nv);
+    float rough = sqrt(sq(uScene == 0 ? 0.042 : 0.055) + var * (uScene == 0 ? 0.55 : 1.0) + 0.020 * cw); float fr = fresnelW(nv);
     vec3 rr = reflect(-V, Nw); float dk = cw * smoothstep(0.15, -0.45, rr.y); rr.y = abs(rr.y) + 0.01; vec3 sky = skyL(rr, clamp(1.2 + rough * 9.0, 0.0, 5.0));
     if (uScene == 1 && fr > 0.022) sky = rockReflect(vPos + vec3(0, 0.002, 0), normalize(rr), sky);
     sky = mix(sky, uScatter * 2.2 * amb + (uScene == 0 ? vec3(0.13, 0.105, 0.075) : vec3(0.05)) * amb, dk); // 筒の内側は空ではなく水と底を映す
