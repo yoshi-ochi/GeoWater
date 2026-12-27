@@ -53,9 +53,9 @@ export class GeoWaterElement extends HTMLElement {
   // 60fps を割り続けたら内部解像度を下げ、余裕があれば戻す。下げても速くならない(他が詰まっている)ときは元に戻して様子を見る
   _adapt(med) {
     const set = (v) => { this.scale = v; this.water.resolution = v; };
-    if (this._try) { const d = this._try; this._try = null; if (med > d.med * 0.96) { set(d.scale); this._hold = 12; return; } }
+    if (this._try) { const d = this._try; this._try = null; if (med > d.med * 1.02) { set(d.scale); this._hold = 5; return; } }
     if (this._hold > 0) { this._hold--; return; }
-    if (med > 19.5 && this.scale > 0.55) { this._try = { med, scale: this.scale }; set(Math.max(0.55, this.scale * 0.80)); this._cool = 6; }
+    if (med > 19.5 && this.scale > 0.55) { this._try = { med, scale: this.scale }; set(Math.max(0.55, this.scale * 0.74)); this._cool = 8; }
     else if (med < 17.2 && this.scale < 1 && (this._cool = (this._cool || 0) - 1) < 0) { set(Math.min(1, this.scale * 1.08)); this._cool = 4; }
   }
   /** 検証用: 秒数ぶん決定的に進める */

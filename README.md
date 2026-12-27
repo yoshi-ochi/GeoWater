@@ -15,7 +15,7 @@ http://localhost:5188 を開く。ドラッグで回転、ホイールで拡大�
 
 ## サイトに載せる
 
-`npm run build` で作られる1ファイル(圧縮時 181 KB)を置くだけ。
+`npm run build` で作られる1ファイル(圧縮時 249 KB)を置くだけ。
 
 ```html
 <geo-water scene="sand" level="2" view="shore" controls style="display:block;height:420px"></geo-water>
