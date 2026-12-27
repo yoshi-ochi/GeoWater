@@ -13,7 +13,7 @@ export const LEVELS = {
   2: { H: 0.042, T: 2.8, w: 0.30, ripple: 1.0, foam: 1.0, spray: 0.35, back: 0.30, skew: 0.12 },
   3: { H: 0.092, T: 3.9, w: 0.27, ripple: 1.25, foam: 1.1, spray: 1.0, back: 0.30, skew: 0.09 },
 };
-// 砕け方。イリバレン数 xi = 海底勾配 / sqrt(波高 / 沖での波長) で決まる(境界は Battjes 1974 の沖波基準)
+// 砕け方。イリバレン数 xi = 海底勾配 / sqrt(波高 / 沖での波長) で決まる(Battjes 1974)
 export const BREAKERS = { spilling: { xi: 0.45, label: '崩れ波' }, plunging: { xi: 1.5, label: '巻き波' }, collapsing: { xi: 2.9, label: '砕け寄せ波' }, surging: { xi: 4.2, label: '寄せ上がり波' } };
 const BASE_SLOPE = 0.138, ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -93,7 +93,7 @@ export class GeoWater extends THREE.Group {
       ripple: pass(SS.RIPPLE_FS, { uTime: 0 }),
       foam: pass(SS.FOAM_FS, { tFrA: null, tFrB: null, tState: null, tFoam: null, tFlowUV: null, tFoamK: null, tFoamTex: null, uDt: 0, uTime: 0, uFoamGain: 1, uFoamLife: 3, uSilt: 0.5, uScene: 0 }),
       ground: pass(SS.GROUND_FS, { tState: null, tGround: null, uDt: 0, uKs: 0, uDrain: 10, uDry: 30, uSea: 0, uInit: 1, uScene: 0 }),
-      front: pass(FRONT_FS, { tFrA: null, tFrB: null, tState: null, uDt: 0, uDead: 0, uFrame: 0, uPlunge: 1, uOnset: 0.5, uTime: 0, uW: [0, 1].map(() => new THREE.Vector4(-100, 0, 0, 1)), uSeedW: new THREE.Vector4() }),
+      front: pass(FRONT_FS, { tFrA: null, tFrB: null, tState: null, uDt: 0, uDead: 0, uRock: 0, uFrame: 0, uPlunge: 1, uOnset: 0.5, uTime: 0, uW: [0, 1].map(() => new THREE.Vector4(-100, 0, 0, 1)), uSeedW: new THREE.Vector4() }),
       spray: pass(SS.SPRAY_FS, { tFrA: null, tFrB: null, tPos: null, tVel: null, tState: null, tSurf: null, uDt: 0, uSpray: 0, uFrame: 0 }),
     };
   }
@@ -212,7 +212,7 @@ export class GeoWater extends THREE.Group {
   _sea() {
     const L = LEVELS[this.opts.level], rock = this.sceneName === 'rock', H = L.H * (rock ? 0.80 : 1), L0 = (T) => 9.81 * T * T / 6.2832; let xi = this.opts.breaker, slope = rock ? 0.20 : BASE_SLOPE, T = L.T;
     if (xi == null) xi = slope / Math.sqrt(H / L0(T)); else { if (!rock) slope = BASE_SLOPE * Math.min(1.5, Math.max(0.46, Math.pow(xi / 1.6, 0.55))); T = Math.min(5.2, Math.max(1.8, xi * Math.sqrt(H * 6.2832 / 9.81) / slope)); }
-    this.sea = { xi, slope, T, H, shore: 0.10 - 1.7 * Math.max(0, L.H - 0.04) + 1.6 * Math.max(0, BASE_SLOPE - slope) / BASE_SLOPE * 0.55, plunge: ss(0.42, 0.95, xi) * (1 - ss(2.2, 3.5, xi)), onset: 0.5 + 8 * ss(3.1, 4.1, xi), wide: rock ? 1 : 1 + 1.6 * ss(2.9, 4.1, xi) }; // 勾配が急で波が緩いほど、崩れずに駆け上がる
+    this.sea = { xi, slope, T, H, shore: 0.055 + 1.6 * Math.max(0, BASE_SLOPE - slope) / BASE_SLOPE * 0.55, plunge: ss(0.42, 0.95, xi) * (1 - ss(2.2, 3.5, xi)), onset: 0.5 + 8 * ss(3.1, 4.1, xi), wide: rock ? 1 : 1 + 1.6 * ss(2.9, 4.1, xi) }; // 勾配が急で波が緩いほど、崩れずに駆け上がる
   }
   setClarity(c) { this.opts.clarity = c; this._applyClarity(); return this; }
   setViscosity(v) { this.opts.viscosity = v; return this; }
@@ -263,7 +263,7 @@ export class GeoWater extends THREE.Group {
       for (let i = 0; i < sub; i++) { this._run('swe', R.state[1], { tState: R.state[0].texture, uTime: this.time + dt * (i / sub) }); R.state.reverse(); }
       this.time += dt; this.frame++;
       const st = R.state[0].texture; while (this._spawn.length && this._spawn[0].t - 0.9 <= this.time) { const w = this._spawn.shift(); this.P.front.uniforms.uW.value[w.s].set(w.t, w.d, w.p, w.w); }
-      this.P.front.uniforms.uSeedW.value.set(this._waveN * 1.7, this._waveN * 2.9, 0, 0); this._run('front', R.front[1], { tFrA: R.front[0].textures[0], tFrB: R.front[0].textures[1], tState: st, uDead: 0, uFrame: this.frame, uDt: dt, uPlunge: this.sea.plunge, uOnset: this.sea.onset, uTime: this.time }); R.front.reverse(); const fr = { tFrA: R.front[0].textures[0], tFrB: R.front[0].textures[1] };
+      this.P.front.uniforms.uSeedW.value.set(this._waveN * 1.7, this._waveN * 2.9, 0, 0); this._run('front', R.front[1], { tFrA: R.front[0].textures[0], tFrB: R.front[0].textures[1], tState: st, uDead: 0, uRock: s, uFrame: this.frame, uDt: dt, uPlunge: this.sea.plunge, uOnset: this.sea.onset, uTime: this.time }); R.front.reverse(); const fr = { tFrA: R.front[0].textures[0], tFrB: R.front[0].textures[1] };
       this._run('ground', R.ground[1], { tState: st, tGround: R.ground[0].texture, uDt: dt, uKs: ph.ks, uDrain: ph.drain, uDry: ph.dry, uInit: 0, uSea: 0, uScene: s }); R.ground.reverse();
       this._run('foam', R.foam[1], { ...fr, tState: st, tFoam: R.foam[0].textures[0], tFlowUV: R.foam[0].textures[1], tFoamK: R.foam[0].textures[2], tFoamTex: R.foamTex.texture, uDt: dt, uTime: this.time, uFoamGain: L.foam, uFoamLife: ph.foamLife, uSilt: ph.silt * (this.opts.level / 3 + 0.25), uScene: s }); R.foam.reverse();
       if (this.spray.visible) { this._run('spray', R.spray[1], { ...fr, tPos: R.spray[0].textures[0], tVel: R.spray[0].textures[1], tState: st, tSurf: R.surf.texture, uDt: dt, uSpray: L.spray * (s ? 1 : 0.35), uFrame: this.frame }); R.spray.reverse(); }

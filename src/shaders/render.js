@@ -251,7 +251,7 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
   if (cover > 0.001) {
     vec3 R = refract(-V, Nw, 1.0 / 1.34);
     vec3 under;
-    if (cw > 0.35) under = vec3(0.0); else if (h > 0.0025) {
+    if (cw > 0.60) under = vec3(0.0); else if (h > 0.0025) {
       under = throughWater(vPos, R, h, path, hit, esc);
       if (esc) under = uScatter * 0.6;
     } else under = m.albedo * (uSunColor * ndl * bl.x + irr) * 0.96;
@@ -267,7 +267,7 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
     if (cs > 0.02) { // 水脈: 向こう側の空や底の色が厚みに応じて透け、日が当たると内から光る
       float th = min(ci.y, 0.075) * 1.4 / max(nv, 0.45); vec3 dn = (uScene == 0 ? vec3(0.300, 0.250, 0.180) : vec3(0.120, 0.120, 0.095)) * amb * 0.62, bg = mix(dn, skyL(normalize(R + vec3(0.0, 1e-3, 0.0)), 4.5) * 0.85, smoothstep(-0.25, 0.30, R.y));
       vec3 Tc = exp(-uAbsorb * th * 1.3); float back = pow(max(dot(-V, uSun), 0.0), 3.0) * smoothstep(0.12, 0.01, ci.y);
-      vec3 cu = bg * Tc + mix(uScatter * 0.9 + vec3(0.020, 0.030, 0.024), silt * 0.55, sat(F.z * 0.8)) * (uScene == 0 ? 1.0 : 0.62) * amb * (1.0 - exp(-th * 3.6)) + uSunColor * back * vec3(0.10, 0.17, 0.14); under = mix(under, cu, smoothstep(0.02, 0.35, cs)); path = mix(path, th, cw);
+      vec3 cu = bg * Tc + mix(uScatter * 0.9 + vec3(0.020, 0.030, 0.024), silt * 0.55, sat(F.z * 0.8)) * (uScene == 0 ? 1.0 : 0.62) * amb * (1.0 - exp(-th * 3.6)) + uSunColor * back * vec3(0.10, 0.17, 0.14); under = mix(under, cu, smoothstep(0.02, 0.60, cs)); path = mix(path, th, cw);
     }
     // 水面反射と太陽のきらめき
     float var = min(nvar * (uScene == 1 ? 0.55 : 0.30), uScene == 1 ? 0.30 : 0.10); float thin = smoothstep(0.0035, 0.0006, h); // 薄い膜は粒の凹凸を拾ってにじむ
@@ -331,7 +331,7 @@ vec3 shadeWall(vec3 vPos, vec3 vN, bool curl) {
     if (uScene == 0) col = mix(col, vec3(0.40, 0.325, 0.225) * amb * 0.8, (1.0 - exp(-F.z * 16.0 * path)) * 0.7);
     float f = fresnelW(max(dot(vN, V), 0.02)); col = mix(col, skyL(reflect(-V, vN), 5.0), f);
     // 水面のふち
-    float rim = smoothstep(0.0045, 0.0, abs(s.w - vPos.y)); col = mix(col, skyL(vec3(vN.x, 0.8, vN.z), 5.0) * 0.8, rim * 0.55);
+    float rim = smoothstep(0.0045, 0.0, abs(s.w - vPos.y)); col = mix(col, skyL(vec3(vN.x, 0.8, vN.z), 5.0) * 0.8, rim * (curl ? 0.0 : 0.55));
   } else {
     float dep = b - vPos.y; vec4 d = DET(q * 4.0, 4.0), d2 = DET(q.yx * 0.9 + 0.3, 0.9); vec3 a;
     float g = textureLod(tGround, uv, 0.0).x;

@@ -11,9 +11,25 @@
 - [3830 Waves on Stone](https://etc.usf.edu/clipvideo/3830-waves-on-stone)
 - [3888 Water Splashing Against Rocks](https://etc.usf.edu/clipvideo/3888-water-splashing-against-rocks)
 
+### 2回目の調整で追加(Wikimedia Commons、閲覧のみ)
+
+| ファイル | 許諾 | 見た点 |
+|---|---|---|
+| Breaking wave in wavemaker.ogv | CC BY-SA 3.0 | 造波水路の側面。波頭の突き出しから低い段波まで |
+| Schwallbrecher.webm | CC BY-SA 4.0 | 崩れ波。波頭の一部だけ白く、前面はオリーブ色に透ける |
+| Water waves in Herzliya beach.webm | CC BY-SA 4.0 | 網目 → 虫食い → 点 と消える泡、青灰色 |
+| Rocks-1350018, Dingle Peninsula(略).webm | CC BY-SA 4.0 | 遡上から引き波の泡、残る最大遡上線 |
+| Oystercatcher-1013013(略) | CC BY-SA 4.0 | 段波前面の塊と影 |
+| Plage d'Isola Rossa - 2017 - vagues.webm | CC0 | 岸近くの巻き波 |
+| Portrait(略)Thotlakonda Beach.webm | CC BY-SA 4.0 | 岩場。泡は岩でなく水面の側 |
+| 春の寄田海岸の波の様子.webm | CC BY-SA 4.0 | 一面の泡と穴 |
+| Strong waves from hurricane Erin(略).webm | CC BY 4.0 | 遠景の巻き波 |
+
+CG と分かったもの(Breaking of a wave reaching the beach.ogv)は基準から外した。
+
 ## 物性値の目安
 
-数値は Gemini に調べさせたもの。論文の実在は下の4件だけ DOI の登録情報で確認した。**本文の数値は未確認**なので、研究用途で引用するときは原典を確かめること。
+数値は Gemini に調べさせたもの。論文の実在は下の5件だけ DOI の登録情報で確認した。**本文の数値は未確認**なので、研究用途で引用するときは原典を確かめること。
 
 | 項目 | 使った目安 |
 |---|---|
@@ -30,3 +46,4 @@
 - Callaghan, Deane & Stokes (2012) Observed variation in the decay time of oceanic whitecap foam. https://doi.org/10.1029/2012JC008147
 - Jensen, Legakis & Dorsey (1999) Rendering of Wet Materials. https://doi.org/10.2312/EGWR/EGWR99/273-282
 - Nolet et al. (2014) Measuring and Modeling the Effect of Surface Moisture on the Spectral Reflectance of Coastal Beach Sand. https://doi.org/10.1371/journal.pone.0112151
+- Battjes (1974) Surf similarity. https://doi.org/10.9753/icce.v14.26 (砕け方が1つの相似パラメータで決まることを要旨で確認。崩れ波 0.5 未満、巻き波 0.5〜3.3 という境界値は Gemini の回答で、原典の本文では未確認)
