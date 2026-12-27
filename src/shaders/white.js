@@ -95,15 +95,16 @@ const PT = /* glsl */`uniform sampler2D tPos, tVel; ivec2 cell() { int n = textu
 #define CULL { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
 `;
 // ---- 泡の地図: 気泡の塊を水面の座標に置く(重なりは高い方を残すので、泡どうしの境目が出る) ----
-export const MAP_VS = COMMON + KIND + PT + /* glsl */`uniform float uTexel; flat out vec4 vR; flat out vec3 vI;
+export const MAP_VS = COMMON + KIND + PT + /* glsl */`uniform float uTexel; uniform sampler2D tSurf; flat out vec4 vR; flat out vec3 vI; flat out vec3 vL;
 void main() {
-  ivec2 c = cell(); vec4 P = texelFetch(tPos, c, 0); vec4 V = texelFetch(tVel, c, 0); vR = vec4(0.0); vI = vec3(0.0); if (P.w <= 0.0 || int(V.w) != FOAM) CULL
+  ivec2 c = cell(); vec4 P = texelFetch(tPos, c, 0); vec4 V = texelFetch(tVel, c, 0); vR = vec4(0.0); vI = vec3(0.0); vL = vec3(0.0); if (P.w <= 0.0 || int(V.w) != FOAM) CULL
+  vec2 g = textureLod(tSurf, toUV(P.xz), 0.0).xy; float gl = length(g); vL = vec3(g * vec2(1.0, -1.0) / max(gl, 1e-3), pow(1.0 + gl * gl, 0.42) - 1.0); // 斜面に貼ったとき丸く見えるよう、傾きの分だけ縮めて描く
   float s = fract(V.w) / 0.98, age = max(V.y, 0.0), a = fract(s * 57.31) * 6.283; float f = smoothstep(0.0, 0.7, P.w); vR = vec4(cos(a), sin(a), floor(vec2(fract(s * 91.7), fract(s * 37.3)) * 8.0)); vI = vec3(f, exp(-age * 0.9), s);
   gl_Position = vec4(toUV(P.xz) * 2.0 - 1.0, 0.0, 1.0); gl_PointSize = max(raftR(s) * mix(0.72, 1.0, f) * smoothstep(0.0, 0.05, age + 0.02) * 2.0 * uTexel, 1.5);
 }`;
-export const MAP_FS = COMMON + /* glsl */`uniform sampler2D tRaft; flat in vec4 vR; flat in vec3 vI; out vec4 outColor;
+export const MAP_FS = COMMON + /* glsl */`uniform sampler2D tRaft; flat in vec4 vR; flat in vec3 vI; flat in vec3 vL; out vec4 outColor;
 void main() {
-  vec2 q = gl_PointCoord - 0.5; q = mat2(vR.x, vR.y, -vR.y, vR.x) * q; if (dot(q, q) > 0.25) discard; vec4 t = textureLod(tRaft, (vR.zw + clamp(q + 0.5, 0.02, 0.98)) / 8.0, 2.0);
+  vec2 q = gl_PointCoord - 0.5; q += vL.xy * dot(q, vL.xy) * vL.z; q = mat2(vR.x, vR.y, -vR.y, vR.x) * q; if (dot(q, q) > 0.25) discard; vec4 t = textureLod(tRaft, (vR.zw + clamp(q + 0.5, 0.02, 0.98)) / 8.0, 2.0);
   float th = 1.0 - vI.x; float c = smoothstep(th * 0.9, th * 0.9 + 0.35, t.r + 0.25 * t.g) * t.g; // 古い塊は小さな泡から消える
   if (c < 0.01) discard; outColor = vec4(t.r * c, c, c * vI.y, 1.0);
 }`;

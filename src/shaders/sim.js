@@ -220,7 +220,7 @@ void main() {
 // 基質の含水。G = (間隙飽和度, 表面のぬれ, -, -)
 export const GROUND_FS = COMMON + /* glsl */`
 in vec2 vUv; out vec4 outColor;
-uniform sampler2D tState, tGround; uniform float uDt, uKs, uDrain, uDry, uSea, uInit; uniform int uScene;
+uniform sampler2D tState, tGround, tImpact; uniform float uDt, uKs, uDrain, uDry, uSea, uInit; uniform int uScene;
 ivec2 N; vec4 G(ivec2 c) { c.x = clamp(c.x, 0, N.x-1); c.y = (c.y + N.y) % N.y; return texelFetch(tGround, c, 0); }
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy); N = textureSize(tGround, 0);
@@ -237,6 +237,7 @@ void main() {
   g.x += (1.0 - wet) * (eq - g.x) * (1.0 - exp(-uDt / (g.x > 0.8 ? uDrain * 0.6 : uDry)));
   g.x += (nb - g.x) * min(uDt * (uScene == 0 ? 1.1 : 0.25), 0.2) * step(g.x, nb);
   g.y += (wet - g.y) * (1.0 - exp(-uDt / (wet > g.y ? 0.05 : 1.3)));
+  float hit = sat(textureLod(tImpact, (vec2(c) + 0.5) / vec2(N), 0.0).g) * (1.0 - wet); g.x += hit * 0.45 * (1.0 - g.x); g.y += hit * 0.5 * (1.0 - g.y); // 飛沫が落ちた所はしみになる
   outColor = vec4(sat(g.x), sat(g.y), 0.0, 1.0);
 }`;
 

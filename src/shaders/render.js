@@ -220,7 +220,10 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
   float nv = dot(Nw, V); if (nv < 0.03) { Nw = normalize(Nw + V * (0.03 - nv)); nv = 0.03; }
 
   // ---- 泡: 気泡の塊ひとつずつの丸みから、覆う範囲・向き・厚みを求める ----
-  float ml = lodM(float(textureSize(tMap, 0).y) * 0.5); vec4 fm = textureLod(tMap, uv, ml);
+  float stp = smoothstep(0.9, 2.4, length(s.xy)) * (1.0 - cw); float ml = lodM(float(textureSize(tMap, 0).y) * 0.5) + 1.9 * stp; vec4 fm = textureLod(tMap, uv, ml);
+  if (stp > 0.01 && fm.g > 0.01) { // 急な落ち口: 真上からの地図では縦に伸びるので、面に沿う座標で気泡の塊を作り直す
+    float al = abs(s.x) > abs(s.y) ? p.y : p.x; vec2 fq = vec2(al, vPos.y * 0.8 + uTime * 0.55); float lf = lodM(2.1 * float(textureSize(tFoamTex, 0).x)); vec4 fa = textureLod(tFoamTex, fq * 2.1, lf), fb = textureLod(tFoamTex, fq * vec2(4.7, 3.6) + vec2(0.31, uTime * 0.4), lf + 1.0);
+    float cl = 0.6 * fa.z + 0.4 * fb.z, th = 0.78 - 0.72 * sat(fm.g * 1.25); fm.g = mix(fm.g, smoothstep(th - 0.10, th + 0.22, cl), stp); fm.r = mix(fm.r, cl * fm.g, stp * 0.7); }
   float op = 0.0; vec3 fcol = vec3(0.0); if (fm.g > 0.01) {
     vec2 px = exp2(ml) / vec2(textureSize(tMap, 0)), wd = 2.0 * px * DOM_SIZE; float den = textureLod(tMap, uv, max(3.6, ml)).g, low = textureLod(tMap, uv, max(2.5, ml)).r;
     vec2 gb = vec2(textureLod(tMap, uv + vec2(px.x, 0.0), ml).r - textureLod(tMap, uv - vec2(px.x, 0.0), ml).r, textureLod(tMap, uv + vec2(0.0, px.y), ml).r - textureLod(tMap, uv - vec2(0.0, px.y), ml).r) / wd * 0.0021;
