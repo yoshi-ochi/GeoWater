@@ -2,12 +2,12 @@
 import puppeteer from 'puppeteer-core'; import sharp from 'sharp'; import fs from 'node:fs';
 const [, , name, spec, W = 640, H = 420, C = 3] = process.argv; const w = +W, h = +H, cols = +C; fs.mkdirSync('shots', { recursive: true });
 const ws = fs.existsSync('shots/ws.txt') && fs.readFileSync('shots/ws.txt', 'utf8'); const b = (ws && await puppeteer.connect({ browserWSEndpoint: ws, defaultViewport: null }).catch(() => null)) || await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, userDataDir: process.env.TEMP + '/geowater-chrome', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--hide-scrollbars'] });
-const tiles = []; const p = await b.newPage(); setTimeout(async () => { console.log("時間切れ"); await p.close().catch(() => {}); process.exit(2); }, 55000).unref(); await p.setViewport({ width: w, height: h });
+const tiles = []; const p = await b.newPage(); setTimeout(async () => { console.log("時間切れ"); await p.close().catch(() => {}); process.exit(2); }, +(process.env.T || 55) * 1000).unref(); p.setDefaultTimeout(+(process.env.T || 55) * 1000); await p.setViewport({ width: w, height: h });
 p.on('console', (m) => { if (['error', 'warn', 'warning'].includes(m.type())) console.log(m.type(), m.text().slice(0, 1500)); }); p.on('pageerror', (e) => console.log('ERR', e.message));
 try {
   for (const s of JSON.parse(spec)) {
     const u = new URLSearchParams({ scene: s.scene, level: s.level, quality: s.quality || 'medium', ...(s.sun ? { 'sun-azimuth': s.sun[0], 'sun-elevation': s.sun[1] } : {}), ...(s.clarity != null ? { clarity: s.clarity } : {}), ...(s.breaker != null ? { breaker: s.breaker } : {}), ...(s.seed ? { seed: s.seed } : {}), ...(s.override ? { override: JSON.stringify(s.override) } : {}) });
-    const t0 = Date.now(); await p.goto('http://localhost:5188/shot.html?' + u, { waitUntil: 'domcontentloaded' }); await p.waitForFunction('window.ready', { timeout: 60000 }); let now = 0;
+    const t0 = Date.now(); await p.goto('http://localhost:5188/shot.html?' + u, { waitUntil: 'domcontentloaded' }); await p.waitForFunction('window.ready'); let now = 0;
     for (const t of s.t) {
       await p.evaluate((d) => { w.advance(d); const g = w.renderer.getContext(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); }, t - now); now = t;
       for (const v of s.views) {
