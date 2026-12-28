@@ -11,6 +11,9 @@ const vec2 DOM_MIN = vec2(-1.25, -1.0);
 const vec2 DOM_SIZE = vec2(2.25, 2.0);
 vec2 toUV(vec2 p) { return (p - DOM_MIN) / DOM_SIZE; }
 vec2 toWorld(vec2 uv) { return DOM_MIN + uv * DOM_SIZE; }
+// 移流座標の 2 相それぞれの、張り替えの番号から決まる乱数(同じ模様へ戻らないようにする)と、張り替えてからの時間[s]
+vec2 cycSeed(float t) { vec2 n = floor(t / CYC + vec2(0.0, 0.5)); return fract(n * 0.6180340 + vec2(0.0, 0.37)); }
+vec2 cycAge(float t) { return fract(t / CYC + vec2(0.0, 0.5)) * CYC; }
 float sat(float x) { return clamp(x, 0.0, 1.0); }
 float sq(float x) { return x * x; }
 `;
