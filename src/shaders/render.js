@@ -294,6 +294,13 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
     vec3 water = under * (1.0 - fr) + sky * fr + uSunColor * spec / (1.0 + spec / mix(uScene == 1 ? 1.6 : 2.4, uScene == 1 ? 0.24 : 0.32, thin)) * PI * 0.55 * bl.x * (1.0 - 0.75 * cw);
     col = mix(dryC, water, cover);
   }
+  // ぬれた岩: 薄い水膜が細かな凹凸をなぞり、面の粒ごとに日差しと空を返す。粒の大きさは画素に合わせて2段を混ぜるので、離れても潰れたり、ちらついたりしない
+  if (uScene == 1 && bare) { float film = smoothstep(0.35, 0.95, max(wetSoft, cover)) * smoothstep(0.0045, 0.0012, h); if (film > 0.01) {
+    vec2 bs = textureLod(tBedN, uv, 1.0).xy, q = length(bs) < 1.0 ? p : vec2(abs(bs.x) > abs(bs.y) ? p.y : p.x, vPos.y); q += 0.0045 * (dt.xy - 0.5) + 0.0022 * sin(q.yx * 310.0 + 9.0 * dt.w); float L = log2(max(gPx * 2.0, 0.0018) / 0.0018), l0 = floor(L), lf = L - l0; vec3 H = normalize(V + uSun), gl = vec3(0.0);
+    for (int i = 0; i < 2; i++) { float cs = 0.0018 * exp2(l0 + float(i)), wi = i == 0 ? 1.0 - lf : lf; vec2 g = mat2(0.80, 0.60, -0.60, 0.80) * q / cs + 0.5 * sin(q.yx / cs * 0.37 + float(i)); g.x += 0.5 * mod(floor(g.y), 2.0); ivec2 id = ivec2(floor(g)); int sd = 40 + int(l0) + i; vec3 r = hash3(id, sd), r2 = hash3(id, sd + 31); vec2 o = fract(g) - 0.5 - (r.xy - 0.5) * 0.62, t = r2.xy + r2.yz - 1.0;
+      vec3 nn = normalize(m.n + vec3(t.x, 0.35 * (r.z - 0.5), t.y) * 0.85); o.x *= 0.7 + 0.8 * r2.z; float rr = mix(0.14, 0.46, r.z * r.z), spot = smoothstep(rr, rr * 0.35, length(o)) * wi * step(0.18, r2.y), su = pow(max(dot(nn, H), 0.0), 120.0) * step(0.0, dot(nn, uSun));
+      gl += spot * (uSunColor * bl.x * su * 1.10 + skyL(reflect(-V, nn), 3.0) * mix(bl.y, 1.0, 0.25) * mix(0.45, 1.0, bl.x) * fresnelW(max(dot(nn, V), 0.0)) * 2.6); }
+    col += film * gl; } }
   col = mix(col, fcol, op);
   if (uDebug > 0) {
     if (uDebug == 1) col = mix(vec3(0.30, 0.25, 0.19), vec3(0.05, 0.28, 0.42), sat(h / 0.12)) + vec3(0.1, 0.25, 0.25) * step(4e-4, h);
