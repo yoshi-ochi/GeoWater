@@ -15,7 +15,7 @@ http://localhost:5188 を開く。ドラッグで回転、ホイールで拡大�
 
 ## サイトに載せる
 
-`npm run build` で作られる1ファイル(圧縮時 249 KB)を置くだけ。
+`npm run build` で作られる1ファイル(圧縮時 256 KB)を置くだけ。
 
 ```html
 <geo-water scene="sand" level="2" view="shore" controls style="display:block;height:420px"></geo-water>
@@ -32,6 +32,7 @@ http://localhost:5188 を開く。ドラッグで回転、ホイールで拡大�
 | `quality` | `low` / `medium` / `high`(省略時: スマホは low、PC は medium) |
 | `sun-azimuth` `sun-elevation` | 太陽の向きと高さ(度)。省略時は砂浜が逆光ぎみ、岩礁が横からの光 |
 | `clarity` | 水の透明度 0〜1 |
+| `sediment` | 砂の巻き上がりの強さ 0〜3(省略時 1、0 で砂なし) |
 | `seed` | 地形の乱数 |
 | `walls` | `off` で断面を隠す |
 | `paused` | 停止 |
@@ -48,7 +49,7 @@ scene.add(water);
 water.update(dt, camera); renderer.render(scene, camera);
 ```
 
-`setScene` `setLevel` `setBreaker` `setSun` `setClarity` `setViscosity(海水比)` `setWalls` `reset` `dispose`。奥行きも書き込むので、自分の物体と正しく前後する。例は `examples/`(先に `npm run build`)。
+`setScene` `setLevel` `setBreaker` `setSun` `setClarity` `setViscosity(海水比)` `setSediment(0〜3)` `setWalls` `reset` `dispose`。奥行きも書き込むので、自分の物体と正しく前後する。例は `examples/`(先に `npm run build`)。
 
 ## 仕組み
 
@@ -59,6 +60,10 @@ water.update(dt, camera); renderer.render(scene, camera);
 - 泡: 1粒ずつ位置・速度・寿命を持つ約10万粒を GPU で動かす。水の流れに運ばれ、湧き出しで押しのけられ、表面張力で寄り集まるので、一面 → 網目 → 筋 → 切れ端 と崩れる。
 - 飛沫: 砕ける波先と岩への衝突で飛び出し、重力と空気抵抗で落ちる。水に落ちると波紋と泡になり、岩では跳ね返るかぬらす。
 - 波紋: 水滴の輪と、岩や汀線で跳ね返る細かな波を波動方程式で解く。
+- 砂: 粗・中・細の3粒径(0.35 / 0.20 / 0.10 mm)ごとに、底をこする力と砕波の乱れによる巻き上げ、流れによる移動、粒径と粘度で決まる速さの沈殿を計算する。水中の砂は濁りの雲として、近づくと1粒ずつの点としても見える。沈んだ所は高く、削れた所は低くなり(±3 mm)、強く洗われた所には重い黒い粒が残る。岩礁では岩の窪みにたまった砂だけが動く。
+
+![砂なし / 砂あり / 濁り(橙)・堆積(緑)・侵食(紫)](docs/sediment.jpg)
+
 - 光: 屈折、水による吸収、集光模様、空の反射。純白と純黒は出さない(出力は 18〜240/255 に収まる)。
 - 描画: 位置 → 陰影 → 合成の3段。1画素につき陰影計算は1回だけ。
 
@@ -70,6 +75,8 @@ water.update(dt, camera); renderer.render(scene, camera);
 node tools/check.mjs sand 16
 node tools/check.mjs rock 16
 node tools/embed-test.mjs
+node tools/sediment.mjs sand 2   # 砂の濃度・底の増減・粒の数
+node tools/fresh.mjs             # 開発サーバーが最新のコードを配信しているか
 node tools/fps.mjs 1440 900 2
 node tools/adapt.mjs
 node tools/perf.mjs rock 3 medium

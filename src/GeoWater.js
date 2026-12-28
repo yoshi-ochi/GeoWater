@@ -191,9 +191,10 @@ export class GeoWater extends THREE.Group {
   // 埋め込み先のカメラで位置→陰影の順に描く(three が合成メッシュを描く直前に呼ぶ)
   _render(camera) {
     const r = this.renderer, cur = r.getRenderTarget(); const sz = cur ? this._v2.set(cur.width, cur.height) : r.getDrawingBufferSize(this._v2); const k = Math.min(1, Math.sqrt(this.opts.maxPixels / (sz.x * sz.y))) * this.resolution;
-    const w = Math.max(2, Math.round(sz.x * k)), h = Math.max(2, Math.round(sz.y * k)); if (this._gRT.width !== w || this._gRT.height !== h) { this._gRT.setSize(w, h); this._sRT.setSize(w, h); this._wRT.setSize(w, h); this._nRT.setSize(w, h); this._sprMat.uniforms.uRes.value.set(w, h); }
+    const w = Math.max(2, Math.round(sz.x * k)), h = Math.max(2, Math.round(sz.y * k)); if (this._gRT.width !== w || this._gRT.height !== h) { this._gRT.setSize(w, h); this._sRT.setSize(w, h); this._wRT.setSize(w, h); this._nRT.setSize(w, h); this._nClear = false; this._sprMat.uniforms.uRes.value.set(w, h); }
     this.setView(camera); this._gU.uMVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld); this._gU.uPixel.value = 2 / (camera.projectionMatrix.elements[5] * h);
-    this._guard(() => { r.setRenderTarget(this._gRT); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(this._gScene, this._qCam); this._points(this._grnMat, this._nRT, true); r.setRenderTarget(this._sRT); r.clear(true, false, false); this._run('shade', this._sRT, {}); if (this.opts.walls) this._run('shadeWall', this._sRT, {}); this._points(this._sprMat, this._wRT, true); });
+    this._guard(() => { r.setRenderTarget(this._gRT); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(this._gScene, this._qCam); { const c = this.shared.uCam.value, g = (v, m) => Math.max(Math.abs(v) - m, 0), d = Math.hypot(g(c.x, 1), g(c.y, 0.1), g(c.z, 1)) * this._gU.uPixel.value; this._far = d > 0.0017; if (!this._far) this._points(this._grnMat, this._nRT, true); else if (!this._nClear) { r.setRenderTarget(this._nRT); r.clear(true, false, false); } this._nClear = this._far; } // 砂粒が 1 画素よりずっと小さい遠目では省く
+      r.setRenderTarget(this._sRT); r.clear(true, false, false); this._run('shade', this._sRT, {}); if (this.opts.walls) this._run('shadeWall', this._sRT, {}); this._points(this._sprMat, this._wRT, true); });
   }
   setWalls(on) { this.opts.walls = !!on; this._gMesh.geometry.setDrawRange(0, on ? Infinity : this._topCount); return this; }
 
@@ -296,7 +297,7 @@ export class GeoWater extends THREE.Group {
       const X = this.P.sed.uniforms, nu = ph.nu * vis, stir = ph.stir * this.opts.sediment; if (this._nu !== nu || this._cf !== ph.cf) { this._nu = nu; this._cf = ph.cf; X.uWs.value.set(...SAND.d.map((d) => fallSpeed(d, nu))); X.uUc.value.set(...SAND.d.map((d) => critSpeed(d, nu, ph.cf))); X.uPick.value.set(...SAND.d.map((d, i) => SAND.p[i] * pickUp(d, nu))); } // 粘いほどゆっくり沈む
       const sd = { tState: st, tFoam: fF, tFlowUV: fU, tEddy: R.eddy.texture, tBedN: R.bed.textures[0], uDt: dt, uTime: this.time, uStir: stir, uScene: s };
       this._run('sed', R.sed[1], { ...sd, tSed: R.sed[0].textures[0], tSedB: R.sed[0].textures[1], uCf: ph.cf, uInit: 0 }); R.sed.reverse(); const [sS, sB] = R.sed[0].textures;
-      this._run('grain', R.grain[1], { ...sd, tPos: R.grain[0].textures[0], tVel: R.grain[0].textures[1], tSed: sS, tSedB: sB, tSurf: R.surf.texture, uNu: nu, uFrame: this.frame }); R.grain.reverse();
+      if (!this._far) { this._run('grain', R.grain[1], { ...sd, tPos: R.grain[0].textures[0], tVel: R.grain[0].textures[1], tSed: sS, tSedB: sB, tSurf: R.surf.texture, uNu: nu, uFrame: this.frame }); R.grain.reverse(); }
       this._run('white', R.white[1], { ...fr, tPos: R.white[0].textures[0], tVel: R.white[0].textures[1], tState: st, tSurf: R.surf.texture, tFoam: fF, tFoamK: fK, tFlowUV: fU, tMap: R.map.texture, tEddy: R.eddy.texture, tBedN: R.bed.textures[0], uDt: dt, uTime: this.time, uSpray: L.spray, uFoamGain: L.foam, uFoamLife: ph.foamLife, uFrame: this.frame, uScene: s }); R.white.reverse();
       this._points(this._impMat, R.impact, true);
       for (let i = 0; i < 2; i++) { this._run('wavelet', R.rip[1], { tRip: R.rip[0].texture, tState: st, tImpact: R.impact.texture, tFoam: fF, tEddy: R.eddy.texture, uDt: dt / 2, uTime: this.time, uFirst: i ? 0 : 1 }); R.rip.reverse(); }
