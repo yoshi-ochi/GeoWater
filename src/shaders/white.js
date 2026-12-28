@@ -1,4 +1,4 @@
-import { COMMON, NOISE } from './common.js';
+import { COMMON, NOISE, JUMP_FN } from './common.js';
 import { BREAKER_FN } from './breaker.js';
 
 // 泡と飛沫。どちらも 1 粒ずつ位置と速度を持ち、水の流れに運ばれる。
@@ -37,7 +37,7 @@ void main() {
 export const WHITE_FS = COMMON + NOISE + BREAKER_FN + KIND + /* glsl */`
 layout(location=0) out vec4 outP; layout(location=1) out vec4 outV;
 uniform sampler2D tPos, tVel, tState, tSurf, tFoam, tFoamK, tFlowUV, tMap, tEddy, tBedN; uniform float uDt, uTime, uSpray, uFoamGain, uFoamLife; uniform int uFrame, uScene;
-vec2 vel(vec4 s) { return s.yz / max(s.x, 1e-3); }
+vec2 vel(vec4 s) { return s.yz / max(s.x, 1e-3); }` + JUMP_FN + /* glsl */`
 float M(vec2 uv, float l) { return textureLod(tMap, uv, l).g; }
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy); vec4 P = texelFetch(tPos, c, 0), V = texelFetch(tVel, c, 0); int kind = P.w > 0.0 ? int(V.w) : 0; float s = fract(V.w) / 0.98;
@@ -60,6 +60,7 @@ void main() {
     float tb = sqrt(sat(F.x)); vec2 w = u + mob * ((0.018 + 0.20 * tb) * (e.xy + 0.7 * e2.xy) + (0.020 + 0.095 * tb) * smoothstep(0.10, 0.5, age) * e.zw);
     // 泡どうしは表面張力で寄り集まり、詰まりすぎると押し合う
     vec2 px = 1.0 / vec2(textureSize(tMap, 0)); vec2 o3 = px * 9.0, o5 = px * 26.0; vec2 g3 = vec2(M(uv + vec2(o3.x, 0.0), 3.0) - M(uv - vec2(o3.x, 0.0), 3.0), M(uv + vec2(0.0, o3.y), 3.0) - M(uv - vec2(0.0, o3.y), 3.0)), g5 = vec2(M(uv + vec2(o5.x, 0.0), 4.5) - M(uv - vec2(o5.x, 0.0), 4.5), M(uv + vec2(0.0, o5.y), 4.5) - M(uv - vec2(0.0, o5.y), 4.5)); float den = M(uv, 3.0);
+    { vec4 j = jumpAt(uv); if (j.z > 0.0) w = mix(w, j.xy + (0.03 + 0.20 * tb) * e.xy, 0.95 * j.z * smoothstep(0.8, 0.35, length(textureLod(tBedN, uv, 3.0).xy))); } // 段差の上では段差と一緒に進む
     w += mob * (g3 * mix(0.085, -0.030, smoothstep(0.55, 0.92, den)) + g5 * 0.030);
     V.xz = mix(V.xz, w, 1.0 - exp(-uDt * mix(8.0, 40.0, mob))); P.xz += V.xz * uDt; P.z = mod(P.z + 1.0, 2.0) - 1.0; V.y = age;
     P.w -= uDt * (0.75 + 0.9 * (1.0 - smoothstep(0.1, 0.6, den)) + 1.6 * (1.0 - mob) + 0.10 * length(textureLod(tFoamK, uv, 0.0).w));

@@ -15,6 +15,18 @@ float sat(float x) { return clamp(x, 0.0, 1.0); }
 float sq(float x) { return x * x; }
 `;
 
+// 水面の段差(段波、引き波と次の波がぶつかる跳水)。計算格子では 1〜2 マスの崖になるので、その場で見つけて幅のある泡の斜面として扱う
+// 戻り値 = (段差の進む速さ xz[m/s], 強さ, 段差の高さ[m])。速さは前後の水量の釣り合い c = (h1 u1 - h2 u2) / (h1 - h2)
+export const JUMP_FN = /* glsl */`
+float etaS(vec4 s) { return s.x + s.w; }
+vec4 jumpAt(vec2 uv) {
+  vec2 e = 1.0 / vec2(textureSize(tState, 0)); const float R = 7.5; vec2 g = vec2(etaS(textureLod(tState, uv - vec2(R * e.x, 0.0), 0.0)) - etaS(textureLod(tState, uv + vec2(R * e.x, 0.0), 0.0)), etaS(textureLod(tState, uv - vec2(0.0, R * e.y), 0.0)) - etaS(textureLod(tState, uv + vec2(0.0, R * e.y), 0.0))); float J = length(g); if (J < 0.014) return vec4(0.0);
+  vec2 n = g / J; vec4 a = textureLod(tState, uv - n * R * e, 0.0), s = a, z = a; float pv = etaS(a), md = 0.0, at_ = 0.0; for (int i = -4; i <= 5; i++) { float r = float(i) * 1.5; s = textureLod(tState, uv + n * r * e, 0.0); float v = etaS(s), d = pv - v; if (d > md) { md = d; at_ = r - 0.75; } pv = v; }
+  J = etaS(a) - etaS(s); float k = smoothstep(0.009, 0.022, md) * smoothstep(7.2, 3.6, abs(at_)) * smoothstep(0.012, 0.028, J) * smoothstep(0.008, 0.02, a.x); if (k <= 0.0) return vec4(0.0);
+  float c = (dot(a.yz, n) - dot(s.yz, n)) / max(a.x - s.x, 0.012); return vec4(clamp(c, -1.2, 2.4) * n, k, J);
+}
+`;
+
 export const NOISE = /* glsl */`
 // 値は常に 0。ループ展開を止めてコンパイルを速くする
 uniform int uZero;

@@ -24,8 +24,8 @@ vec2 n3(vec3 q, float l) { return textureLod(tNoise3, q, max(lodN + l, 0.0)).rg;
 // 泡の塊: 表面までの高さの差(正なら泡の中)。模様は流れに乗り、立体なので張り出しや穴もできる
 float field(vec2 p, float h, float y) {
   vec4 W = textureLod(tVol, toUV(p), 0.0); float D = W.x * cutZ(p); if (D < 4e-4) return -h - 0.002;
-  float n = W.z, st = smoothstep(1.12, 1.9, stz); vec3 q = vec3(p.x - 0.55 * uTime * st, y * 1.4 - uTime * 0.05, p.y) * 5.4; // 縦にも変わる模様で張り出しをつくる。切り立つ前面では波と一緒に進む塊
-  if (st > 0.02) n = mix(n, 0.25 * n + 0.75 * (0.5 + 1.25 * (0.72 * n3(q, 0.3).x + 0.28 * n3(q.yzx * 2.3, 0.3).x - 0.52)), st * 0.85);
+  float n = W.z, st = smoothstep(1.06, 1.45, stz); vec3 q = vec3(p.x - 0.55 * uTime * st, y * 1.25 - uTime * 0.05, p.y) * 9.0; // 縦にも変わる模様で張り出しをつくる。切り立つ前面では波と一緒に進む塊
+  if (st > 0.02) n = mix(n, 0.25 * n + 0.75 * (0.5 + 1.25 * (0.62 * n3(q, 0.3).x + 0.38 * n3(q.yzx * 2.1, 0.3).x - 0.52)), st * 0.92); n = max(n, 0.29 * st);
   return D * stz * (-0.31 + 2.00 * n) - 0.0012 - h;
 }
 void at(vec3 X, vec3 d, float t, out vec2 p, out float h) { ys = X.y + d.y * t; if (ex) { vec3 q = X + d * t; p = q.xz; vec4 s = textureLod(tSurf, toUV(p), 1.0); h = q.y - s.w; stz = min(sqrt(1.0 + dot(s.xy, s.xy)), 2.4); } else { p = P0 + dq.xz * t; h = H0 + dq.y * t; } }

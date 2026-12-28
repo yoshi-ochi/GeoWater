@@ -2,37 +2,54 @@ import { COMMON, NOISE } from './common.js';
 
 // 砂の巻き上げ・移流・沈殿。
 // tSed  S = (粗, 中, 細 の浮遊量[mm: 砂だけを固めた厚み], かき混ぜの速さ u*[m/s])
-// tSedB B = (底の増減[mm]。岩礁では砂の厚み, 表面の細粒の割合, 重い黒い粒の残り, 巻き上げの速さ[mm/s])
+// tSedB B = (動く砂の高さ[mm]。砂浜では砂れん・流れの跡・堆積・侵食をまとめた凹凸、岩礁では砂の厚み, 表面の細粒の割合, 重い黒い粒の残り, 巻き上げの速さ[mm/s])
 // tSedN N = (B.x の傾き xz, B.x, 濁りの光学的な濃さ)
 const FLOW = /* glsl */`
+#define RIP_L 0.068 // 砂れんの波長[m]
 vec2 vel(vec4 s) { return s.yz / max(s.x, 5e-4); }
 vec4 eddy(vec2 p, vec2 uv) { vec4 fu = textureLod(tFlowUV, uv, 0.0); float k = smoothstep(0.0, 1.0, abs(2.0 * fract(uTime / CYC) - 1.0)); return mix(textureLod(tEddy, (p - fu.xy) * 1.3, 0.0), textureLod(tEddy, (p - fu.zw) * 1.3 + vec2(0.37, 0.61), 0.0), k); }
 `;
+// 砂の増減を水の計算の底に返す。水面の高さは保つ
+export const BED_UP_FS = COMMON + /* glsl */`in vec2 vUv; out vec4 outColor; uniform sampler2D tState, tBed0, tSedB;
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec4 s = texelFetch(tState, c, 0); float b = texelFetch(tBed0, c, 0).w + texture(tSedB, vUv).x * 1e-3; if (s.x > 0.004) s.x = max(s.x + s.w - b, 0.003); s.w = b; outColor = s; }`;
 export const SED_FS = COMMON + /* glsl */`
 in vec2 vUv; layout(location=0) out vec4 outS; layout(location=1) out vec4 outB; layout(location=2) out vec4 outN;
-uniform sampler2D tSed, tSedB, tState, tFoam, tFlowUV, tEddy, tBedN; uniform float uDt, uTime, uStir, uCf, uInit; uniform int uScene;
+uniform sampler2D tSed, tSedB, tState, tFoam, tFlowUV, tEddy, tBedN, tBedM; uniform float uDt, uTime, uStir, uCf, uInit; uniform int uScene;
 uniform vec3 uWs, uUc, uPick, uDiam; // 粒径ごとの 沈む速さ[m/s], 動き出す流速[m/s], 巻き上げの係数[mm/s], 粒径[mm]
 ` + FLOW + /* glsl */`
 // 岩礁で砂がたまっている窪み[mm]
 float pocket(vec2 uv) { float z = textureLod(tBedN, uv, 2.0).z, a = textureLod(tBedN, uv, 6.0).z; vec2 g = textureLod(tBedN, uv, 4.0).xy; return 9.0 * smoothstep(0.004, 0.020, a - z) * smoothstep(0.9, 0.3, length(g)) * smoothstep(0.03, -0.02, z); }
+float Bx(vec2 uv) { return textureLod(tSedB, uv, 0.0).x; }
+// 向き d に波長 L で並ぶ凹凸だけを取り出す(長い起伏には 0)
+float band(vec2 d, float L, float b) { vec2 o = d * 0.5 * L / DOM_SIZE; return b - 0.5 * (Bx(vUv + o) + Bx(vUv - o)); }
 void main() {
-  if (uInit > 0.5) { outS = vec4(0.0); outB = vec4(uScene == 1 ? pocket(vUv) : 0.0, 0.25, 0.0, 0.0); outN = vec4(0.0); return; }
+  if (uInit > 0.5) { outS = vec4(0.0); outB = vec4(uScene == 1 ? pocket(vUv) : textureLod(tBedM, vUv, 2.0).y * 1e3, 0.25, 0.0, 0.0); outN = vec4(0.0); return; }
   vec4 s = texture(tState, vUv); float h = s.x; vec2 p = toWorld(vUv), u = vel(s); u = vel(texture(tState, vUv - 0.5 * uDt * u / DOM_SIZE)) * smoothstep(2e-4, 1.5e-3, h);
-  float T = textureLod(tFoam, vUv, 0.0).x, sp = length(u), tb = 1.05 * T * exp(-h / 0.085), ue = sqrt(sp * sp + tb * tb), us = sqrt(uCf) * ue; // 砕波の乱れは浅いほど底まで届く
+  float T = textureLod(tFoam, vUv, 0.0).x, sp = length(u), tb = (uScene == 0 ? 1.35 : 1.05) * T * exp(-h / 0.085), ue = sqrt(sp * sp + tb * tb), us = sqrt(uCf) * ue; // 砕波の乱れは浅いほど底まで届く
   vec4 e = eddy(p, vUv); vec2 w = u + (0.025 * smoothstep(0.05, 0.4, sp) + 0.20 * T) * (e.xy + 0.35 * e.zw) * smoothstep(0.002, 0.012, h);
   vec2 bk = vUv - uDt * w / DOM_SIZE; vec4 S0 = texture(tSed, bk), B = texture(tSedB, vUv); vec3 S = S0.xyz * clamp(h / max(texture(tState, bk).x, 1e-4), 0.6, 1.6); // 濃度を運ぶ
   // 巻き上げ: van Rijn の形 (θ/θc - 1)^1.5。底近くの渦はかたまりで砂を持ち上げ、砂れんの峰でいちばん強い
-  vec4 e2 = eddy(p * 0.55 + 0.31, vUv); float lump = 0.12 + 2.6 * sq(smoothstep(-0.5, 1.1, 0.6 * e.x + 0.5 * e.y + 0.7 * e2.x)), crest = uScene == 0 ? 1.0 + 1.6 * smoothstep(0.0, 0.0028, textureLod(tBedN, vUv, 1.5).z - textureLod(tBedN, vUv, 5.5).z) : 1.0;
+  vec4 e2 = eddy(p * 0.55 + 0.31, vUv); float lump = 0.12 + 2.6 * sq(smoothstep(-0.5, 1.1, 0.6 * e.x + 0.5 * e.y + 0.7 * e2.x)), hp = 0.0, crest = 1.0; vec2 dir = u / max(sp, 1e-3); if (uScene == 0) { hp = band(sp > 0.02 ? dir : vec2(1.0, 0.0), RIP_L, B.x); crest = 1.0 + 1.6 * smoothstep(0.0, 2.8, hp); }
   vec3 th = max(sq(ue) / (uUc * uUc) - 1.0, 0.0); th /= 1.0 + th / 9.0; // 強い流れでは元の式が過大になるので頭打ちにする
   vec3 E = uPick * th * sqrt(th) * lump * crest * uStir * smoothstep(5e-4, 3e-3, h);
-  float cap = 55.0 * h; E *= max(0.0, 1.0 - (S.x + S.y + S.z) / (cap + 0.005)); if (uScene == 1) E *= smoothstep(0.05, 1.2, B.x); // 濃くなるほど持ち上がりにくい
+  float swash = uScene == 0 ? smoothstep(0.075, 0.025, h) * smoothstep(0.22, 0.65, ue) : 0.0; E *= 1.0 + 5.5 * swash; // 波打ち際: 底がまるごと流れ出す(シートフロー)
+  float cap = mix(55.0, 80.0, swash) * h; E *= max(0.0, 1.0 - (S.x + S.y + S.z) / (cap + 0.005)); if (uScene == 1) E *= smoothstep(0.05, 1.2, B.x); // 濃くなるほど持ち上がりにくい
   // 沈殿: 底近くほど濃い分布(Rouse の近似)で沈む。水が引けば残りはすべて落ちる
-  vec3 r = min(6.0 * uWs / (0.4 * us + 1e-3), vec3(14.0)), k = uWs / max(h, 4e-4) * r / (1.0 - exp(-r)); vec3 S1 = (S + E * uDt) / (1.0 + k * uDt), D = S1 * k; { float m = S1.x + S1.y + S1.z, x = max(m - cap, 0.0) / max(m, 1e-5); D += S1 * x / uDt; S1 *= 1.0 - x; } if (h < 5e-5) { D = S / uDt; S1 = vec3(0.0); }
+  vec3 r = min(6.0 * uWs / (0.4 * us + 1e-3), uScene == 0 ? vec3(14.0, 9.0, 2.5) : vec3(14.0)), k = uWs / max(h, 4e-4) * r / (1.0 - exp(-r)); vec3 S1 = (S + E * uDt) / (1.0 + k * uDt), D = S1 * k; { float m = S1.x + S1.y + S1.z, x = max(m - cap, 0.0) / max(m, 1e-5); D += S1 * x / uDt; S1 *= 1.0 - x; } if (h < 5e-5) { D = S / uDt; S1 = vec3(0.0); }
   if (vUv.x < 0.004) S1 *= 0.9;
   float net = dot(D - E, vec3(1.0)) / 0.60, dep = D.x + D.y + D.z, ero = E.x + E.y + E.z; vec2 q = 1.0 / vec2(textureSize(tSedB, 0));
   float bl = texture(tSedB, vUv - vec2(q.x, 0.0)).x, br = texture(tSedB, vUv + vec2(q.x, 0.0)).x, bd = texture(tSedB, vUv - vec2(0.0, q.y)).x, bu = texture(tSedB, vUv + vec2(0.0, q.y)).x;
-  B.x += net * 0.35 * uDt * (1.0 - smoothstep(0.8, 2.6, B.x * sign(net)) * float(uScene == 0)) + (0.25 * (bl + br + bd + bu) - B.x) * min(0.5, uDt * (0.25 + 1.5 * smoothstep(0.2, 1.2, sp))); // 転がる砂が凹凸をならす
-  if (uScene == 0) B.x = clamp(B.x * exp(-uDt / 40.0), -3.0, 3.0); else B.x = clamp(B.x + (pocket(vUv) - B.x) * uDt / 25.0, 0.0, 14.0);
+  if (uScene == 0) {
+    float thr = sq(ue / uUc.y), mv = smoothstep(0.7, 1.6, thr) * smoothstep(4e-4, 2e-3, h), sheet = smoothstep(9.0, 20.0, thr); vec2 g = vec2(br - bl, bu - bd) / (2.0 * q * DOM_SIZE); // g [mm/m]
+    B.x += net * uDt * (1.0 - smoothstep(4.0, 13.0, B.x * sign(net))); // 巻き上げで削れ、沈殿で積もる
+    B.x -= uDt * mv * 0.010 * min(thr / 6.0, 1.5) * dot(dir, g) * smoothstep(0.03, 0.06, sp); // 転がる砂: 峰が流れの向きへ動く
+    B.x += uDt * 0.85 * mv * (1.0 - sheet) * smoothstep(0.012, 0.035, h) * hp * (1.0 - sq(hp / 5.0)); // 中くらいの流れでは砂れんが育つ
+    float thin = mv * smoothstep(0.035, 0.012, h) * smoothstep(0.20, 0.55, sp); if (thin > 0.01) { vec2 t = vec2(-dir.y, dir.x); for (int i = 0; i < 2; i++) { float k = band(normalize(dir * 0.42 + t * (i == 0 ? 0.91 : -0.91)), 0.036, B.x); B.x += uDt * 2.6 * thin * smoothstep(-0.7, 0.9, i == 0 ? e2.x + 0.5 * e.y : e2.y - 0.5 * e.x) * k * (1.0 - sq(k / 1.1)); } } // 薄い引き波は、斜めに交わる菱形の跡を刻む
+    // 坂を転がり落ちる動きは、元の地形も合わせた高さの凹凸をならす。強い流れほど平らになる
+    float c0 = textureLod(tBedN, vUv, 2.4).z, m = 0.25 * (textureLod(tBedN, vUv - vec2(q.x, 0.0), 2.4).z + textureLod(tBedN, vUv + vec2(q.x, 0.0), 2.4).z + textureLod(tBedN, vUv - vec2(0.0, q.y), 2.4).z + textureLod(tBedN, vUv + vec2(0.0, q.y), 2.4).z) - c0;
+    B.x += (0.25 * (bl + br + bd + bu) - B.x + clamp(m * 1e3, -0.25, 0.25) * 0.6) * min(0.5, uDt * mv * (1.0 + 9.0 * sheet * smoothstep(0.012, 0.04, h) + 1.5 * sheet));
+  } else B.x += net * 0.35 * uDt + (0.25 * (bl + br + bd + bu) - B.x) * min(0.5, uDt * (0.25 + 1.5 * smoothstep(0.2, 1.2, sp))); // 転がる砂が凹凸をならす
+  if (uScene == 0) B.x = clamp(B.x * exp(-uDt / 300.0), -15.0, 15.0); else B.x = clamp(B.x + (pocket(vUv) - B.x) * uDt / 25.0, 0.0, 14.0);
   B.y = sat(B.y + uDt * (2.2 * (D.z * 1.6 + D.y * 0.25) * (1.0 - B.y) - (1.2 * ero + 0.25 * dep + 0.02) * B.y));
   B.z = sat(B.z + uDt * (1.1 * min(ero, 1.5) * (0.35 + 0.65 * min(lump, 1.5)) * (1.0 - B.z) - (1.5 * dep + 0.03) * B.z)); // 軽い粒だけが運ばれ、重い粒が筋になって残る
   B.w = ero;
@@ -64,7 +81,7 @@ void main() {
     P.z = mod(P.z + 1.0, 2.0) - 1.0; if (P.x > 1.0 || P.x < -1.2) P.w = 0.0;
   } else {
     vec2 uv = vec2(mix(0.08, 1.0, r.x), r.y); float E = textureLod(tSedB, uv, 0.0).w; for (int i = 0; i < 5; i++) { vec2 v = fract(uv + vec2(0.7549, 0.5698) * float(i + 1)); v.x = mix(0.08, 1.0, v.x); float F = textureLod(tSedB, v, 0.0).w; if (F > E) { E = F; uv = v; } }
-    if (r.z < sat(E * 1.1) * 0.16 && E > 0.004) { vec2 p = toWorld(uv); vec4 q = textureLod(tState, uv, 0.0); float us = textureLod(tSed, uv, 0.0).w; P = vec4(p.x, textureLod(tBedN, uv, 0.0).z + 6e-4, p.y, 1.7 + 1.6 * r2.x); vec2 u = vel(q); V = vec4(u.x * 0.45, us * (1.0 + 3.2 * r2.y), u.y * 0.45, min(r2.z, 0.999)); }
+    if (r.z < sat(E * 1.1) * 0.16 && E > 0.004) { vec2 p = toWorld(uv); vec4 q = textureLod(tState, uv, 0.0); float us = textureLod(tSed, uv, 0.0).w; P = vec4(p.x, textureLod(tBedN, uv, 0.0).z + textureLod(tSedB, uv, 0.0).x * 1e-3 + 6e-4, p.y, 1.7 + 1.6 * r2.x); vec2 u = vel(q); V = vec4(u.x * 0.45, us * (1.0 + 3.2 * r2.y), u.y * 0.45, min(r2.z, 0.999)); }
   }
   outP = P; outV = V;
 }`;

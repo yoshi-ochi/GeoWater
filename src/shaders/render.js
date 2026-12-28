@@ -69,7 +69,7 @@ vec3 irradiance(vec3 n) {
   vec3 gnd = uScene == 0 ? vec3(0.20, 0.165, 0.125) : vec3(0.085, 0.085, 0.08);
   return mix(gnd * (up + uSunColor * 0.12), up, 0.5 + 0.5 * n.y);
 }
-float bedH(vec2 p) { return textureLod(tBedN, toUV(p), 0.0).z; }
+float bedH(vec2 p) { vec4 s = uScene == 0 ? textureLod(tSurf, toUV(p), 0.0) : vec4(0.0, 0.0, 0.0, textureLod(tBedN, toUV(p), 0.0).z); return s.w - s.z; } // 砂浜の底は動くので、水面の高さ - 水深 で引く
 
 // 急斜面では側面から投影して、縦に伸びるのを防ぐ
 vec4 rockDetail(vec2 p, float y, vec2 slope, float sc, float off) {
@@ -264,10 +264,10 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
     // 吸収と散乱(濁り・水中の気泡)
     vec3 amb = irradiance(vec3(0,1,0)) * mix(bl.y, 1.0, 0.5) + uSunColor * uSun.y * 0.42 * mix(bl.x, 1.0, 0.35);
     vec3 T = exp(-uAbsorb * path);
-    vec3 silt = uScene == 0 ? vec3(0.455, 0.352, 0.222) : vec3(0.315, 0.275, 0.205);
-    float od = textureLod(tSedN, uv, 0.0).w, sd = 0.0, slit = 1.0; if (od > 0.02) { // 浮いた砂の濁り: 流れに乗るむらと、日の当たる側の明るさ
+    float od = textureLod(tSedN, uv, 0.0).w; vec3 silt = uScene == 0 ? mix(vec3(0.455, 0.352, 0.222), vec3(0.545, 0.450, 0.322), smoothstep(0.8, 5.0, od)) : vec3(0.315, 0.275, 0.205); // 濃いほど砂粒が何度も光をはね返し、明るい砂色になる
+    float sd = 0.0, slit = 1.0; if (od > 0.02) { // 浮いた砂の濁り: 流れに乗るむらと、日の当たる側の明るさ
       vec4 fu = textureLod(tFlowUV, uv, 0.0); float k = smoothstep(0.0, 1.0, abs(2.0 * fract(uTime / CYC) - 1.0)); float n = mix(textureLod(tFoamTex, (p - fu.xy) * 1.3, 2.5).w, textureLod(tFoamTex, (p - fu.zw) * 1.3 + 0.37, 2.5).w, k);
-      sd = od * clamp(0.30 + 1.4 * n, 0.15, 1.9) * clamp(path / max(h, 0.003), 1.0, 2.4) * smoothstep(0.0006, 0.012, h); slit = clamp(1.0 + 0.30 * (sd - 1.6 * textureLod(tSedN, uv + uSun.xz * 0.018 / DOM_SIZE, 0.0).w) / (1.0 + 0.5 * od), 0.86, 1.22) * mix(1.08, 0.90, smoothstep(0.4, 4.0, sd));
+      sd = od * clamp(0.30 + 1.4 * n, 0.15, 1.9) * clamp(path / max(h, 0.003), 1.0, 2.4) * smoothstep(0.0003, 0.0045, h); slit = clamp(1.0 + 0.30 * (sd - 1.6 * textureLod(tSedN, uv + uSun.xz * 0.018 / DOM_SIZE, 0.0).w) / (1.0 + 0.5 * od), 0.86, 1.22) * mix(1.08, 0.90, smoothstep(0.4, 4.0, sd));
       float sf = smoothstep(0.35, 1.0, length(s.xy)); sd = mix(sd, od * (1.35 - 1.05 * smoothstep(0.015, 0.085, h)) * (0.65 + 0.7 * textureLod(tFoamTex, vec2(p.y, vPos.y * 1.3 - uTime * 0.10) * 1.1, 2.5).w), sf); slit = mix(slit, 1.0, sf); // 立った波の面: 砂は足元から立ちのぼり、上ほど澄む
       if (gPx < 0.0010) { vec4 g = mix(DET((p - fu.xy) * 9.0, 9.0), DET((p - fu.zw) * 9.0 + 0.37, 9.0), k); silt *= 1.0 + smoothstep(0.0010, 0.0004, gPx) * ((g.z - 0.5) * 0.34 - 0.22 * step(g.w, 0.12)); } } // 接写: 雲を作る粒のざらつき
     float bd = F.y * F.y * (uScene == 0 ? 26.0 : 15.0) * path;

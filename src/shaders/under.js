@@ -10,7 +10,7 @@ vec3 nearPt() { vec4 q = uInvMVP * vec4(gl_FragCoord.xy / uGRes * 2.0 - 1.0, -1.
 #define DEEP (uScene == 0 ? vec3(0.165, 0.215, 0.172) : vec3(0.050, 0.145, 0.150))
 vec2 uvx(vec2 p) { return toUV(vec2(max(p.x, -1.245), p.y)); } // 沿岸方向は繰り返し、沖は端の値で延ばす
 float etaU(vec2 p) { return textureLod(tSurf, uvx(p), 0.0).w; }
-float bedU(vec2 p) { return textureLod(tBedN, uvx(p), 0.0).z + min(p.x + 1.245, 0.0) * 0.16; }
+float bedU(vec2 p) { vec4 s = textureLod(tSurf, uvx(p), 0.0); return (uScene == 1 ? textureLod(tBedN, uvx(p), 0.0).z : s.w - s.z) + min(p.x + 1.245, 0.0) * 0.16; }
 `;
 export const UNDER_VS = /* glsl */`precision highp float; in vec3 position; void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 export const UNDER_POS_FS = COMMON + /* glsl */`layout(location=0) out vec4 outP; layout(location=1) out vec4 outN; uniform sampler2D tSurf, tBedN; uniform vec3 uCam; uniform int uZero2, uScene;` + HF + /* glsl */`

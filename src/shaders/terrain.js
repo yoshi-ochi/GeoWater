@@ -21,7 +21,7 @@ vec4 sandHeight(vec2 p) {
   float warp = 0.9 * gnoise(S(p, 5.0), P(5.0), uSeed + 11) + 0.35 * gnoise(S(p, 14.0), P(14.0), uSeed + 12);
   float ph = p.x / 0.066 + warp * 1.7;
   float rip = 1.0 - abs(2.0 * fract(ph) - 1.0); rip = rip * rip * (3.0 - 2.0 * rip);
-  h += sub * 0.0055 * (rip - 0.5) * (0.65 + 0.5 * gnoise(S(p, 6.0), P(6.0), uSeed + 21));
+  rip = sub * 0.0055 * (rip - 0.5) * (0.65 + 0.5 * gnoise(S(p, 6.0), P(6.0), uSeed + 21)); // 動く砂の初めの形として渡す(src/shaders/sand.js)
   // 遡上帯のなめらかな凹凸、乾いた上部のざらつき
   float dry = smoothstep(0.55, 0.9, p.x + 0.1 * gnoise(S(p, 6.0), P(6.0), uSeed + 5));
   h += 0.0011 * fbm(S(p, 40.0), P(40.0), 4, 0.55, uSeed + 31) * mix(0.55, 2.4, dry);
@@ -49,7 +49,7 @@ vec4 sandHeight(vec2 p) {
       }
     }
   }
-  return vec4(h, mask, 0.0, 0.0);
+  return vec4(h, mask, rip, 0.0);
 }
 
 void main() { outColor = sandHeight(toWorld(vUv)); }

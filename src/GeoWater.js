@@ -37,7 +37,7 @@ const PHYS = {
 };
 
 // 砂の 3 つの粒径[mm]と、巻き上げに占める割合
-const SAND = { d: [0.35, 0.20, 0.10], p: [0.42, 0.50, 0.08] };
+const SAND = { d: [0.35, 0.20, 0.08], p: [0.38, 0.48, 0.14] };
 /** 沈む速さ[m/s]: Ferguson & Church (2004) */
 export const fallSpeed = (mm, nu) => { const d = mm * 1e-3; return 1.65 * 9.81 * d * d / (18 * nu + Math.sqrt(0.75 * 1.65 * 9.81 * d ** 3)); };
 /** 動き出す流速[m/s]: 限界シールズ数は Soulsby (1997) */
@@ -111,7 +111,8 @@ export class GeoWater extends THREE.Group {
       ripple: pass(SS.RIPPLE_FS, { uTime: 0 }),
       vol: pass(SS.VOL_FS, { tVol: null, tFlowUV: null, tNoise3: this.shared.tNoise3.value, uTime: 0 }),
       foam: pass(SS.FOAM_FS, { ...WT, tFrA: null, tFrB: null, tState: null, tFoam: null, tFlowUV: null, tFoamTex: null, tBedN: null, tSedB: null, tVol: null, tEddy: null, tNoise3: this.shared.tNoise3.value, uDt: 0, uTime: 0, uScene: 0 }),
-      sed: pass(DS.SED_FS, { tSed: null, tSedB: null, tState: null, tFoam: null, tFlowUV: null, tEddy: null, tBedN: null, uDt: 0, uTime: 0, uStir: 1, uCf: 0.01, uInit: 1, uScene: 0, uWs: new THREE.Vector3(), uUc: new THREE.Vector3(), uPick: new THREE.Vector3(), uDiam: new THREE.Vector3(...SAND.d) }),
+      bedUp: pass(DS.BED_UP_FS, { tState: null, tBed0: null, tSedB: null }),
+      sed: pass(DS.SED_FS, { tBedM: null, tSed: null, tSedB: null, tState: null, tFoam: null, tFlowUV: null, tEddy: null, tBedN: null, uDt: 0, uTime: 0, uStir: 1, uCf: 0.01, uInit: 1, uScene: 0, uWs: new THREE.Vector3(), uUc: new THREE.Vector3(), uPick: new THREE.Vector3(), uDiam: new THREE.Vector3(...SAND.d) }),
       grain: pass(DS.GRAIN_FS, { tPos: null, tVel: null, tSed: null, tSedB: null, tState: null, tSurf: null, tFoam: null, tFlowUV: null, tEddy: null, tBedN: null, uDt: 0, uTime: 0, uStir: 1, uNu: 1e-6, uFrame: 0, uScene: 0 }),
       white: pass(WS.WHITE_FS, { ...WT, tFrA: null, tFrB: null, tPos: null, tVel: null, tState: null, tSurf: null, tFoam: null, tFoamK: null, tFlowUV: null, tMap: null, tEddy: null, tBedN: null, uDt: 0, uTime: 0, uSpray: 1, uFoamGain: 1, uFoamLife: 3, uFrame: 0, uScene: 0 }),
       eddy: pass(WS.EDDY_FS, {}), raft: pass(WS.RAFT_FS, {}), wavelet: pass(WS.WAVELET_FS, { tRip: null, tState: null, tImpact: null, tFoam: null, tEddy: null, uDt: 0, uTime: 0, uFirst: 1 }),
@@ -135,7 +136,7 @@ export class GeoWater extends THREE.Group {
     const fl = this.renderer.extensions.has('OES_texture_float_linear') ? THREE.LinearFilter : THREE.NearestFilter;
     this.R = {
       state: [0, 1].map(() => this._rt(n * k, n, { type: F, filter: fl })),
-      ground: [0, 1].map(() => this._rt(n * k, n)),
+      ground: [0, 1].map(() => this._rt(n * k, n)), bed0: this._rt(n * k, n, { type: F, filter: THREE.NearestFilter }),
       foam: [0, 1].map(() => this._rt(surf * k, surf, { count: 4 })),
       vol: this._rt(surf * k * 1.5, surf * 1.5), surf: this._rt(surf * k, surf),
       front: [0, 1].map(() => this._rt(2, n, { type: F, count: 2, filter: THREE.NearestFilter })),
@@ -236,7 +237,7 @@ export class GeoWater extends THREE.Group {
         relax([48, 24, 12, 6, 3, 2, 1], 1.35); this._run('height1', t2, { uSeed: this.opts.seed * 100, uStage: 1, tHeight: tmp.texture }); [tmp, t2] = [t2, tmp]; relax([3, 2, 1], 2.6); this.renderer.setRenderTarget(null); t2.dispose(); }
       this._run('normal', this.R.bed, { tHeight: tmp.texture }); this.R.bed.version_ = (this.R.bed.version_ || 0) + 1;
       this._run('detail', this.R.detail, { uScene: s });
-      for (const t of this.R.state) this._run('bed', t, { tHeight: tmp.texture, uSea: 0, uScene: s });
+      for (const t of [...this.R.state, this.R.bed0]) this._run('bed', t, { tHeight: tmp.texture, uSea: 0, uScene: s });
       this.renderer.setRenderTarget(null); tmp.dispose();
     });
     this._bakeLight(); this._applyClarity(); this.reset(false);
@@ -277,7 +278,7 @@ export class GeoWater extends THREE.Group {
     if (water) { this.setScene(this.sceneName); return this; }
     this._guard(() => {
       const r = this.renderer; r.setClearColor(0x000000, 0); for (const t of [...this.R.foam, ...this.R.white, ...this.R.rip, ...this.R.grain, this.R.map, this.R.impact]) { r.setRenderTarget(t); r.clear(true, false, false); } for (const i of [0, 1]) this._run('front', this.R.front[i], { tFrA: null, tFrB: null, uDead: 1 }); for (const v of this.P.front.uniforms.uW.value) v.set(-100, 0, 0, 1);
-      for (const t of this.R.sed) this._run('sed', t, { tSed: null, tSedB: null, tBedN: this.R.bed.textures[0], uInit: 1, uScene: this.shared.uScene.value });
+      for (const t of this.R.sed) this._run('sed', t, { tSed: null, tSedB: null, tBedN: this.R.bed.textures[0], tBedM: this.R.bed.textures[1], uInit: 1, uScene: this.shared.uScene.value });
       for (const t of this.R.ground) this._run('ground', t, { tState: this.R.state[0].texture, tGround: null, uInit: 1, uSea: 0, uScene: this.shared.uScene.value });
     });
     this._step(1 / 60, 1); return this;
@@ -302,6 +303,7 @@ export class GeoWater extends THREE.Group {
     this._emitWaves();
     this._guard(() => {
       const U = this.P.swe.uniforms; U.uG.value = ph.g; U.uNu.value = ph.nu * vis; U.uCf.value = ph.cf; U.uKs.value = ph.ks; U.uRetain.value = ph.retain * Math.sqrt(vis); U.uEvap.value = ph.evap; U.uEddy.value = 6e-5 * vis; U.uDt.value = dt / sub; U.tGround.value = R.ground[0].texture;
+      if (!s) { this._run('bedUp', R.state[1], { tState: R.state[0].texture, tBed0: R.bed0.texture, tSedB: R.sed[0].textures[1] }); R.state.reverse(); }
       for (let i = 0; i < sub; i++) { this._run('swe', R.state[1], { tState: R.state[0].texture, uTime: this.time + dt * (i / sub) }); R.state.reverse(); }
       this.time += dt; this.frame++;
       const st = R.state[0].texture; while (this._spawn.length && this._spawn[0].t - 0.9 <= this.time) { const w = this._spawn.shift(); this.P.front.uniforms.uW.value[w.s].set(w.t, w.d, w.p, w.w); }

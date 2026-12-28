@@ -72,3 +72,17 @@ CG と分かったもの(Breaking of a wave reaching the beach.ogv)は基準か�
 | 段波の先端のうねり | 沿岸方向に約 0.2 m | Gemini の回答のみ、出典のページを開けず未確認 |
 
 見え方は Wikimedia Commons の写真2枚を画面で見て比べた。素材には使っていない: 「Undersea bubble clouds」(気泡の雲の下面はこぶ状で青緑、水ぎわは暗い帯)、「Bubbles on seawater (Unsplash mxPgL7cG QQ)」(泡の裏は1粒ずつ逆光で光る)。
+
+
+## 波打ち際の砂と地形の変化(2026-12-28)
+
+| 項目 | 値 | 確認 |
+|---|---|---|
+| 遡上では先端に濁りが集まり、底から1〜2 cm より上ではほぼ一様。引き波では底のすぐ近くに集まる | - | Gemini の調査後、要旨で確認。Puleo et al. (2000) https://doi.org/10.1029/2000JC900024 |
+| 菱形模様は cm の大きさで、水の流れと砂の移動の組み合わせで生じる。角度は主にフルード数で決まる | - | Gemini の調査後、要旨で確認。Devauchelle et al. (2010) https://doi.org/10.1029/2009JF001471 |
+| 菱形模様の角度と高さ | 30〜45°、1〜数 mm | Gemini の回答のみ、未確認 |
+| 1回の遡上・引き波での砂面の変化 | 多くは数 mm 以下、最大 +18 / −26 mm | Gemini の回答。論文の実在だけ確認。Turner et al. (2008) https://doi.org/10.1016/j.coastaleng.2008.09.009 |
+| 濃度のピーク | 平均 90〜145 g/L | Gemini の回答。論文の実在だけ確認。Cáceres & Alsina (2012) https://doi.org/10.1016/j.csr.2012.04.004 |
+| 砂れんが消えて平らになる条件 | シールズ数 約0.8〜1.0 | Gemini の回答。論文の実在だけ確認。O'Donoghue et al. (2006) https://doi.org/10.1016/j.coastaleng.2006.06.008 |
+
+論文検索サービス Consensus は利用枠切れのため使っていない。

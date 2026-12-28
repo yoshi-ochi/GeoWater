@@ -1,4 +1,4 @@
-import { COMMON, NOISE } from './common.js';
+import { COMMON, NOISE, JUMP_FN } from './common.js';
 import { BREAKER_FN } from './breaker.js';
 
 // ---- 浅水方程式(HLL + 静水圧再構成 + MUSCL)。state = (h, hu, hw, b) ----
@@ -123,7 +123,7 @@ uniform float uTime, uRipple, uMeniscus;
 ivec2 N;
 vec4 T(ivec2 c) { c.x = clamp(c.x, 0, N.x - 1); c.y = (c.y + N.y) % N.y; return texelFetch(tState, c, 0); }
 vec4 wB(float t) { float t2 = t*t, t3 = t2*t; return vec4(1.0-3.0*t+3.0*t2-t3, 4.0-6.0*t2+3.0*t3, 1.0+3.0*t+3.0*t2-3.0*t3, t3) / 6.0; }
-vec4 dB(float t) { float t2 = t*t; return vec4(-1.0+2.0*t-t2, -4.0*t+3.0*t2, 1.0+2.0*t-3.0*t2, t2) * 0.5; }
+vec4 dB(float t) { float t2 = t*t; return vec4(-1.0+2.0*t-t2, -4.0*t+3.0*t2, 1.0+2.0*t-3.0*t2, t2) * 0.5; }` + JUMP_FN + /* glsl */`
 void main() {
   N = textureSize(tState, 0);
   vec2 g = vUv * vec2(N) - 0.5; ivec2 b = ivec2(floor(g)); vec2 f = g - vec2(b);
@@ -145,10 +145,10 @@ void main() {
     float pool = smoothstep(0.004, 0.014, Hs) * step(1e-3, W); float bs = length(bed.xy);
     pool *= mix(1.0, smoothstep(0.010, 0.030, Hs), smoothstep(0.9, 1.8, bs)); // 急斜面を流れる水は面に沿わせる
     float eta = E / max(W, 1e-3); vec2 dEta = (dE - eta * dW) / max(W, 1e-3);
-    float stp = smoothstep(0.9, 2.2, length(dEta)) * smoothstep(0.012, 0.030, Hs); if (stp > 0.01) { // 急な水面: 格子に斜めの崖が段々にならないよう、広めにならす
+    float jz = jumpAt(vUv).z * smoothstep(0.8, 0.35, bs), kw = 1.0 + 1.5 * jz; float stp = max(smoothstep(0.9, 2.2, length(dEta)) * smoothstep(0.012, 0.030, Hs), jz); if (stp > 0.01) { // 急な水面: 格子に斜めの崖が段々にならないよう、広めにならす
       float w0 = 0.0, e0 = 0.0; vec2 dw = vec2(0.0), de = vec2(0.0); ivec2 bc = ivec2(floor(g + 0.5));
-      for (int j = -3; j <= 3; j++) for (int i = -3; i <= 3; i++) { vec4 s = T(bc + ivec2(i, j)); vec2 o = vec2(bc + ivec2(i, j)) - g; float w = exp(-dot(o, o) / 5.0) * smoothstep(1e-3, 8e-3, s.x); w0 += w; e0 += w * (s.x + s.w); vec2 d = o * (w / 2.5); dw += d; de += d * (s.x + s.w); }
-      if (w0 > 0.5) { e0 /= w0; eta = mix(eta, e0, stp); dEta = mix(dEta, (de - e0 * dw) / w0 * idx, stp); }
+      for (int j = -3; j <= 3; j++) for (int i = -3; i <= 3; i++) { vec2 o = vec2(bc + ivec2(i, j)) - g; vec4 s = jz > 0.0 ? textureLod(tState, (g + 0.5 + o * kw) / vec2(N), 0.0) : T(bc + ivec2(i, j)); float w = exp(-dot(o, o) / 5.0) * smoothstep(1e-3, 8e-3, s.x); w0 += w; e0 += w * (s.x + s.w); vec2 d = o * (w / 2.5); dw += d; de += d * (s.x + s.w); }
+      if (w0 > 0.5) { e0 /= w0; eta = mix(eta, e0, stp); dEta = mix(dEta, (de - e0 * dw) / w0 * idx / kw, stp); }
     }
     float hp = eta - bed.z; float hf = Hs; vec2 sf = bed.xy * 0.9 + dH;
     // 接触線の丸み: 前進する薄い縁に表面張力の厚みを与える
@@ -199,10 +199,11 @@ void main() {
 export const FOAM_FS = COMMON + BREAKER_FN + /* glsl */`
 in vec2 vUv; layout(location=0) out vec4 outF; layout(location=1) out vec4 outU; layout(location=2) out vec4 outK; layout(location=3) out vec4 outW;
 uniform sampler2D tState, tFoam, tFlowUV, tFoamTex, tBedN, tSedB, tVol, tEddy; uniform highp sampler3D tNoise3; uniform float uDt, uTime; uniform int uScene;
-vec2 vel(vec4 s) { return s.yz / max(s.x, 5e-4); }
+vec2 vel(vec4 s) { return s.yz / max(s.x, 5e-4); }` + JUMP_FN + /* glsl */`
 void main() {
   vec4 s = texture(tState, vUv); vec2 u = vel(s); vec2 wp = toWorld(vUv); u = vel(texture(tState, vUv - 0.5 * uDt * u / DOM_SIZE)); u *= smoothstep(2e-4, 1.5e-3, s.x);
-  vec2 back = vUv - uDt * u / DOM_SIZE; vec4 F = texture(tFoam, back); vec4 U = texture(tFlowUV, back) + vec4(u, u) * uDt;
+  vec4 jp = jumpAt(vUv); jp.z *= smoothstep(0.8, 0.35, length(textureLod(tBedN, vUv, 3.0).xy)); float rol = jp.z; vec2 uf = mix(u, jp.xy, 0.95 * rol); // 表面の泡の速さ: 段差の上では水の平均の流れでなく、段差と一緒に進む
+  vec2 back = vUv - uDt * u / DOM_SIZE; vec4 F = texture(tFoam, back); vec4 U = texture(tFlowUV, back) + vec4(uf, uf) * uDt;
   if (fract(uTime / CYC) < fract((uTime - uDt) / CYC)) U.xy = vec2(0.0); if (fract((uTime - uDt) / CYC + 0.5) > fract(uTime / CYC + 0.5)) U.zw = vec2(0.0);
   vec2 e = 1.5 / vec2(textureSize(tState, 0)); vec4 w = texture(tState, vUv - vec2(e.x,0)), ea = texture(tState, vUv + vec2(e.x,0)), so = texture(tState, vUv - vec2(0,e.y)), no = texture(tState, vUv + vec2(0,e.y)); vec2 d = 2.0 * e * DOM_SIZE;
   float div = (vel(ea).x - vel(w).x) / d.x + (vel(no).y - vel(so).y) / d.y, curl = (vel(ea).y - vel(w).y) / d.x - (vel(no).x - vel(so).x) / d.y;
@@ -220,15 +221,16 @@ void main() {
   float var = 0.25 + 1.5 * textureLod(tFoamTex, wp * 0.5 + vec2(0.07, 0.0) * floor(uTime * 0.5), 5.0).w * smoothstep(0.35, 0.6, textureLod(tFoamTex, wp * 0.5 + vec2(0.07, 0.0) * floor(uTime * 0.5), 5.0).w);
   // 泡の層の厚み[m]: 砕波・衝突・遡上の先端で生まれ、表面の流れに運ばれる。流れの集まる先端では押し寄せて盛り上がり、つぶれながら減る
   vec4 fu = texture(tFlowUV, vUv); float ph = smoothstep(0.0, 1.0, abs(2.0 * fract(uTime / CYC) - 1.0)); vec4 ed = mix(textureLod(tEddy, (wp - fu.xy) * 2.0, 0.0), textureLod(tEddy, (wp - fu.zw) * 2.0 + vec2(0.37, 0.61), 0.0), ph);
-  float mob = smoothstep(1.5e-4, 2.2e-3, s.x), tb = sqrt(sat(F.x)); vec2 us = u * 1.10 + mob * ((0.015 + 0.12 * tb) * ed.xy + (0.022 + 0.10 * tb) * ed.zw);
+  float mob = smoothstep(1.5e-4, 2.2e-3, s.x), tb = sqrt(sat(F.x)); vec2 us = mix(u * 1.10, uf, rol) + mob * ((0.015 + 0.12 * tb) * ed.xy + (0.022 + 0.10 * tb) * ed.zw);
   vec4 W = texture(tVol, vUv - uDt * us / DOM_SIZE); vec2 te = 2.2 / vec2(textureSize(tVol, 0)); float a0 = texture(tVol, vUv + vec2(te.x, 0.0)).x, a1 = texture(tVol, vUv - vec2(te.x, 0.0)).x, a2 = texture(tVol, vUv + vec2(0.0, te.y)).x, a3 = texture(tVol, vUv - vec2(0.0, te.y)).x;
   float gs = length(vec2((a0 - a1) * float(textureSize(tVol, 0).x) / (4.4 * DOM_SIZE.x), (a2 - a3) * float(textureSize(tVol, 0).y) / (4.4 * DOM_SIZE.y)));
-  W.x *= 1.0 + uDt * clamp(-div, -5.0, 9.0) * smoothstep(0.045, 0.015, W.x); W.x += (0.25 * (a0 + a1 + a2 + a3) - W.x) * (0.008 + 0.40 * smoothstep(0.45, 1.3, gs));
-  float lum = textureLod(tEddy, (wp - fu.xy) * 0.9 + 0.3, 3.0).x, patch_ = clamp(0.75 + 1.1 * lum, 0.25, 1.35); float tg = max(max(0.50 * cj, brk * brk * (0.004 + 0.09 * min(s.x, 0.12) + 0.010 * steep)), max(edge * (uScene == 0 ? 0.017 : 0.008) * smoothstep(0.12, 0.9, sp) * (0.35 + 1.3 * W.z), max(imp * 0.022, fall * 0.007))) * patch_;
+  W.x *= 1.0 + uDt * clamp(-div, -5.0, 9.0) * (1.0 - rol) * smoothstep(0.045, 0.015, W.x); W.x += (0.25 * (a0 + a1 + a2 + a3) - W.x) * (0.008 + 0.40 * smoothstep(0.45, 1.3, gs));
+  float lum = textureLod(tEddy, (wp - fu.xy) * 0.9 + 0.3, 3.0).x, patch_ = clamp(0.75 + 1.1 * lum, 0.25, 1.35); float tg = max(max(0.50 * cj, brk * brk * (0.004 + 0.09 * min(s.x, 0.12) + 0.010 * steep)), max(edge * (uScene == 0 ? 0.017 : 0.008) * smoothstep(0.12, 0.9, sp) * (0.35 + 1.3 * W.z), max(imp * 0.022, fall * 0.007))) * patch_; tg = max(tg, rol * min(0.24 * jp.w, 0.017) * (0.80 + 0.20 * patch_)); // 前面の足元まで覆う
+  if (uScene == 0 && sp > 0.1) { vec2 fw = u / sp * 0.030 / DOM_SIZE; float cv = texture(tVol, vUv - fw).x * (1.0 - smoothstep(2e-4, 1.5e-3, texture(tState, vUv + fw).x)); tg = max(tg, smoothstep(0.12, 0.35, sp) * smoothstep(3e-4, 1.5e-3, s.x) * min(0.75 * cv, 0.014)); } // 乾いた砂へ乗り上げる先端にも、後ろの泡がかぶさる
   float made = max(tg - W.x, 0.0) * (1.0 - exp(-uDt * 16.0)); W.y = mix(W.y * exp(-uDt / 1.1), 1.0, sat(made / max(tg, 1e-3) * 4.0)); W.x += made;
   W.x = max(W.x * exp(-uDt * (0.55 + 0.9 * smoothstep(0.010, 0.040, W.x) + 1.3 * (1.0 - mob) + (uScene == 1 ? 14.0 * smoothstep(0.45, 1.2, max(sb, steep)) * smoothstep(0.110, 0.040, s.x) : 0.0))) - 0.0009 * uDt, 0.0); /* 切り立つ岩を流れ落ちる所では厚みを保てない */ if (wp.x < -1.2) W.x = 0.0; 
   // 泡の塊の凹凸も流れに乗せて運び、湧き上がる所で新しい塊に入れ替える(z = 数cmの塊, w = 1cmほどの塊)
-  float n1 = mix(textureLod(tNoise3, vec3(wp * 5.2, uTime * 0.10), 0.0).r, textureLod(tNoise3, vec3(wp.yx * 3.3 + 0.4, uTime * 0.08), 0.0).r, smoothstep(0.012, 0.035, W.x)), n2 = textureLod(tNoise3, vec3(wp * 10.8 + 0.2, uTime * 0.2), 0.0).r; float nw = 1.0 - exp(-uDt * (0.8 + 2.4 * tb + 9.0 * sat(made / max(tg, 1e-3) * 6.0)));
+  float n1 = mix(textureLod(tNoise3, vec3(wp * 5.2, uTime * 0.10), 0.0).r, textureLod(tNoise3, vec3(wp.yx * 3.3 + 0.4, uTime * 0.08), 0.0).r, smoothstep(0.012, 0.035, W.x)), n2 = textureLod(tNoise3, vec3(wp * 10.8 + 0.2, uTime * 0.2), 0.0).r; float nw = 1.0 - exp(-uDt * (0.8 + 2.4 * tb + 5.0 * smoothstep(3.0, 12.0, abs(div) + 0.5 * abs(curl)) + 9.0 * sat(made / max(tg, 1e-3) * 6.0)));
   W.zw = mix(W.zw, clamp((vec2(n1, n2) - 0.52) * vec2(1.9, 1.3) + 0.54, 0.0, 1.0), W.x < 6e-4 ? 1.0 : nw); outW = vec4(min(W.x, 0.09), sat(W.y), W.zw);
   outF = F; outU = clamp(U, -4.0, 4.0);
   outK = vec4((brk * 16.0 + shear * 1.5 + fall * 6.0 + imp * 26.0) * var + edge * (uScene == 0 ? 13.0 : 3.0) + F.y * F.y * (uScene == 1 ? 5.5 : 1.6) * deep, imp * 60.0 + fall * 2.0 + brk * (uScene == 1 ? 5.0 : 2.0), min(0.50 + 2.30 * max(un, 0.0) + 0.25 * sp, 3.1), min(abs(div) + abs(curl), 60.0));
@@ -289,6 +291,6 @@ vec4 cubic(vec2 uv) { vec2 sz = vec2(textureSize(tVol, 0)), p = uv * sz - 0.5, f
 vec2 lumps(vec2 q, float o) { q += 0.016 * (vec2(textureLod(tNoise3, vec3(q * 2.1, o), 1.0).r, textureLod(tNoise3, vec3(q.yx * 2.1, o + 0.5), 1.0).r) - 0.5); float t = uTime * 0.06; return vec2(textureLod(tNoise3, vec3(q * 7.3, t + o), 0.5).r, textureLod(tNoise3, vec3(q.yx * 16.0, t * 1.7 + o), 0.5).r); }
 void main() {
   vec4 W = cubic(vUv); if (W.x < 3e-4) { outColor = vec4(W.xy, 0.5, 0.5); return; }
-  vec2 p = toWorld(vUv); vec4 fu = texture(tFlowUV, vUv); float k = smoothstep(0.0, 1.0, abs(2.0 * fract(uTime / CYC) - 1.0)); vec2 l = mix(lumps(p - fu.xy, 0.0), lumps(p - fu.zw, 0.37), k); l = (l - 0.52) / sqrt(k * k + (1.0 - k) * (1.0 - k)) + 0.52;
+  vec2 p = toWorld(vUv); vec4 fu = texture(tFlowUV, vUv); float k = smoothstep(0.0, 1.0, abs(2.0 * fract(uTime / CYC) - 1.0)); vec2 l = mix(lumps(p - fu.xy, 0.0), lumps(p - fu.zw, 0.37), k); { vec4 gx = dFdx(fu), gy = dFdy(fu); vec2 c = fwidth(p); float g = mix(length(vec4(gx.xy / c.x, gy.xy / c.y)), length(vec4(gx.zw / c.x, gy.zw / c.y)), k), a = smoothstep(0.7, 1.8, g); if (a > 0.0) l = mix(l, lumps(p - vec2(0.35 * uTime, 0.0), 0.71), a); } /* 流れに強く引き伸ばされた所は、伸びていない模様へ替える */ l = (l - 0.52) / sqrt(k * k + (1.0 - k) * (1.0 - k)) + 0.52;
   float ms = smoothstep(0.30, 0.75, W.w), big = smoothstep(0.006, 0.026, W.x); outColor = vec4(W.xy, sat(0.52 + (W.z - 0.52) * mix(0.75, 1.15, big) + (l.x - 0.52) * mix(0.60, 0.42, big) + (l.y - 0.52) * mix(0.17, 0.42, ms)), l.y);
 }`;
