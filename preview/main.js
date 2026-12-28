@@ -1,6 +1,7 @@
 import { VIEWS, BREAKERS } from '../src/index.js';
 const $ = (id) => document.getElementById(id), w = $('water'), q = new URLSearchParams(location.search);
-for (const k of ['scene', 'level', 'view', 'quality', 'seed', 'breaker']) if (q.has(k)) w.setAttribute(k, q.get(k));
+if (!q.has('floats')) w.setAttribute('floats', 'both');
+for (const k of ['scene', 'level', 'view', 'quality', 'seed', 'breaker', 'floats']) if (q.has(k)) w.setAttribute(k, q.get(k));
 w.addEventListener('geowater-error', () => { $('loading').hidden = true; });
 await w.ready; $('loading').hidden = true;
 const water = w.water;
@@ -14,6 +15,7 @@ group($('level'), [[1, '小波'], [2, '中波'], [3, '荒波']], water.opts.leve
 const nm = (x) => x < 0.5 ? '崩れ' : x < 2.5 ? '巻き' : x < 3.3 ? '砕け寄せ' : '寄せ上がり';
 const xi = range('xi', Math.log(water.sea.xi), (v) => { water.setBreaker(Math.exp(v)); bb.forEach((b) => b.setAttribute('aria-pressed', false)); }, (v) => `${nm(Math.exp(v))} ${Math.exp(v).toFixed(1)}`);
 const bb = group($('breaker'), [[null, '標準'], ...Object.entries(BREAKERS).map(([k, b]) => [k, b.label.replace('波', '')])], q.get('breaker'), (v) => { water.setBreaker(v); xi(Math.log(water.sea.xi)); });
+group($('floats'), [['none', 'なし'], ['leaf', '落ち葉'], ['duck', 'アヒル'], ['both', '両方']], water.opts.floats, (v) => water.setFloats(v));
 const el = range('el', water.opts.sunElevation, (v) => water.setSun(water.opts.sunAzimuth, v)); const az = range('az', water.opts.sunAzimuth, (v) => water.setSun(v, water.opts.sunElevation));
 range('clarity', water.opts.clarity, (v) => water.setClarity(v), (x) => Math.round(x * 100) + '%'); range('visc', 0, (v) => water.setViscosity(10 ** v), (x) => (10 ** x).toFixed(x < 1 ? 1 : 0) + '倍'); range('sediment', water.opts.sediment, (v) => water.setSediment(v), (x) => x.toFixed(2)); range('speed', 1, (v) => { w.speed = v; }, (x) => x.toFixed(2));
 $('debug').onchange = (e) => water.setDebug(+e.target.value); $('walls').onchange = (e) => water.setWalls(e.target.checked); $('reset').onclick = () => water.reset();

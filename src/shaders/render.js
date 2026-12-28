@@ -363,7 +363,7 @@ vec3 shadeWall(vec3 vPos, vec3 vN, bool curl) {
   return col;
 }
 void main() {
-  vec4 P = texelFetch(tPos, ivec2(gl_FragCoord.xy), 0); if (P.w < 1.5 || P.w > 8.0) discard;
+  vec4 P = texelFetch(tPos, ivec2(gl_FragCoord.xy), 0); if (P.w < 1.5 || P.w > 6.5) discard;
   vec3 v = uCam - P.xyz; float dist = length(v); vec3 fn = P.w < 2.5 ? vec3(1,0,0) : P.w < 3.5 ? vec3(-1,0,0) : P.w < 4.5 ? vec3(0,0,1) : vec3(0,0,-1);
   gPx = dist * uPixel / sqrt(clamp(abs(dot(fn, v / dist)), 0.12, 1.0));
   outColor = vec4(grade(shadeWall(P.xyz, fn, fract(P.w) > 0.2 && fract(P.w) < 0.4)), 1.0);

@@ -10,6 +10,8 @@ import { waveTextures } from './wave-table.js';
 import * as VS from './shaders/foamvol.js';
 import * as US from './shaders/under.js';
 import * as LS from './shaders/lace.js';
+import * as FS from './shaders/float.js';
+import { duckMesh } from './duck.js';
 import { foamNoise } from './foam-noise.js';
 
 export const SCENES = { sand: 0, rock: 1 };
@@ -60,7 +62,7 @@ export class GeoWater extends THREE.Group {
     if (!renderer.extensions.has('EXT_color_buffer_float')) throw new Error('GeoWater: 浮動小数点テクスチャへの描画に未対応の端末です');
     renderer.extensions.get('OES_texture_float_linear');
     this.renderer = renderer;
-    this.opts = { scene: 'sand', level: 2, quality: 'medium', seed: 1, walls: true, clarity: 0.6, sediment: 1, viscosity: 1, exposure: 0.62, maxPixels: 1.0e6, cloud: 0.45, ...opts }; this._sunAuto = this.opts.sunAzimuth == null && this.opts.sunElevation == null; { const d = SUN[this.opts.scene] || SUN.sand; this.opts.sunAzimuth ??= d[0]; this.opts.sunElevation ??= d[1]; }
+    this.opts = { scene: 'sand', level: 2, quality: 'medium', seed: 1, walls: true, clarity: 0.6, sediment: 1, viscosity: 1, exposure: 0.62, maxPixels: 1.0e6, cloud: 0.45, floats: 'none', ...opts }; this._sunAuto = this.opts.sunAzimuth == null && this.opts.sunElevation == null; { const d = SUN[this.opts.scene] || SUN.sand; this.opts.sunAzimuth ??= d[0]; this.opts.sunElevation ??= d[1]; }
     this.q = { ...(QUALITY[this.opts.quality] || QUALITY.medium), ...this.opts.override };
     this.time = 0; this.frame = 0; this.acc = 0; this._waves = []; this._nextWave = 0; this._waveN = 0; this.resolution = 1; this._v2 = new THREE.Vector2();
     { const b = this.opts.breaker, v = b in BREAKERS ? BREAKERS[b].xi : parseFloat(b); this.opts.breaker = Number.isFinite(v) ? v : null; } this.sceneName = this.opts.scene; this._sea();
@@ -72,10 +74,10 @@ export class GeoWater extends THREE.Group {
   static async create(renderer, opts = {}) { const w = new GeoWater(renderer, { ...opts, defer: true }); await w._warm(SCENES[w.opts.scene] ?? 0); if (w._dead) return w; w._start(); return w; }
   _start() {
     const c = this.renderer.domElement; this._onRestore = () => setTimeout(() => { if (!this._dead) { this._bakeStatic(); this.setSun(this.opts.sunAzimuth, this.opts.sunElevation, true); this.setScene(this.sceneName); } }, 0); // GPU が一時的に失われた後の作り直し
-    c.addEventListener('webglcontextrestored', this._onRestore); this.setSun(this.opts.sunAzimuth, this.opts.sunElevation, true); this._bakeStatic(); this.setScene(this.opts.scene); this.started = true; }
+    c.addEventListener('webglcontextrestored', this._onRestore); this.setSun(this.opts.sunAzimuth, this.opts.sunElevation, true); this._bakeStatic(); this.setScene(this.opts.scene); this.setFloats(this.opts.floats); this.started = true; }
   async _warm(scene) {
     const r = this.renderer, g = this._quad.geometry, off = new THREE.Scene(), scr = new THREE.Scene(); const add = (sc, m, geo = g) => { const o = new THREE.Mesh(geo, m); o.frustumCulled = false; sc.add(o); };
-    for (const [k, m] of Object.entries(this.P)) if (k !== 'height' + (1 - scene) && !k.startsWith('under')) add(off, m); add(off, this._gMesh.material, this._gMesh.geometry); add(off, this._cMesh.material, this._cMesh.geometry); add(off, this._vMesh.material, this._vMesh.geometry); add(scr, this.surface.material); for (const m of [this._mapMat, this._impMat, this._sprMat]) add(off, m, this._pts); add(off, this._grnMat, this._gPts);
+    for (const [k, m] of Object.entries(this.P)) if (k !== 'height' + (1 - scene) && !k.startsWith('under')) add(off, m); add(off, this._gMesh.material, this._gMesh.geometry); add(off, this._cMesh.material, this._cMesh.geometry); add(off, this._vMesh.material, this._vMesh.geometry); add(scr, this.surface.material); for (const m of [this._mapMat, this._impMat, this._sprMat]) add(off, m, this._pts); add(off, this._grnMat, this._gPts); if (this.opts.floats !== 'none') { this._initFloats(); const F = this._fl; add(off, F.sim); for (const m of F.draws) add(off, m.material, m.geometry); add(off, F.imp.material, F.imp.geometry); }
     const t = r.getRenderTarget(); r.setRenderTarget(this.R.surf); const a = r.compileAsync(off, this._qCam); r.setRenderTarget(t); await Promise.all([a, r.compileAsync(scr, this._qCam)]);
   }
   /** もう片方の基質と水中のシェーダーを裏で用意し、切り替えを速くする */
@@ -177,7 +179,7 @@ export class GeoWater extends THREE.Group {
     this._gU = { uMVP: { value: new THREE.Matrix4() }, uPixel: { value: 0.001 } };
     this._gMesh = new THREE.Mesh(gg, mat(RS.GBUF_VS, RS.GBUF_FS, this._gU, { side: THREE.DoubleSide })); this._gMesh.frustumCulled = false; this._gScene = new THREE.Scene(); this._gScene.add(this._gMesh); this.setWalls(this.opts.walls);
     this._gRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.FloatType, format: THREE.RGBAFormat, count: 2, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, stencilBuffer: false });
-    this._sRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }); this._wRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }); this._nRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }); this.shared.tGrain.value = this._nRT.texture; this._vRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true }); this._disposables.push(this._gRT, this._sRT, this._wRT, this._nRT, this._vRT);
+    this._sRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true }); this._wRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }); this._nRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }); this.shared.tGrain.value = this._nRT.texture; this._vRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true }); this._disposables.push(this._gRT, this._sRT, this._wRT, this._nRT, this._vRT);
     { const v = grid(mx >> 1, m >> 1, -1, 1, -1, 1); // 厚みのある泡: 水面を泡の厚みだけ持ち上げた殻。表面は画素ごとに探すので、網目は水面の半分でよい
       this._vMesh = new THREE.Mesh(v, mat(VS.FOAMVOL_VS, VS.FOAMVOL_FS, { ...this._gU, uPixel: (this._vPx = { value: 0 }), uVK: (this._vK = { value: new THREE.Vector2(1, 1) }), tGPos: { value: this._gRT.textures[0] } }, { side: THREE.FrontSide })); this._vMesh.material.name = 'gwFoamVol'; this._vMesh.frustumCulled = false; this._vScene = new THREE.Scene(); this._vScene.add(this._vMesh); }
     for (const [k, fs] of [['shade', RS.SHADE_FS], ['shadeWall', RS.SHADE_WALL_FS]]) { this.P[k] = new THREE.RawShaderMaterial({ name: 'gw_' + k, glslVersion: THREE.GLSL3, vertexShader: FULLSCREEN_VS, fragmentShader: fs, uniforms: { ...this.shared, tPos: { value: this._gRT.textures[0] }, tNrm: { value: this._gRT.textures[1] }, uPixel: this._gU.uPixel }, depthTest: false, depthWrite: false }); this._disposables.push(this.P[k]); }
@@ -206,13 +208,32 @@ export class GeoWater extends THREE.Group {
     const r = this.renderer, cur = r.getRenderTarget(); const sz = cur ? this._v2.set(cur.width, cur.height) : r.getDrawingBufferSize(this._v2); const k = Math.min(1, Math.sqrt(this.opts.maxPixels / (sz.x * sz.y))) * this.resolution;
     const w = Math.max(2, Math.round(sz.x * k)), h = Math.max(2, Math.round(sz.y * k)); if (this._gRT.width !== w || this._gRT.height !== h) { this._gRT.setSize(w, h); this._sRT.setSize(w, h); this._wRT.setSize(w, h); this._nRT.setSize(w, h); { const a = Math.ceil(w * 0.75), b = Math.ceil(h * 0.75); this._vRT.setSize(a, b); this._vK.value.set(w / a, h / b); } this._uRT.setSize((w + 1) >> 1, (h + 1) >> 1); this._nClear = false; this._sprMat.uniforms.uRes.value.set(w, h); this._gU.uGRes.value.set(w, h); }
     this.setView(camera); this._gU.uMVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld); this._gU.uPixel.value = 2 / (camera.projectionMatrix.elements[5] * h); this._vPx.value = 2 / (camera.projectionMatrix.elements[5] * this._vRT.height);
-    this._guard(() => { r.setRenderTarget(this._gRT); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(this._gScene, this._qCam); { const c = this.shared.uCam.value; this._sub = Math.max(Math.abs(c.x), Math.abs(c.z)) < 1 && c.y < 0.4 && c.y > this.shared.uBase.value; if (this._sub) { this._gU.uInvMVP.value.copy(this._gU.uMVP.value).invert(); this._run('underPos', this._gRT, {}); } }
+    this._guard(() => { r.setRenderTarget(this._gRT); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(this._gScene, this._qCam); { const c = this.shared.uCam.value; this._sub = Math.max(Math.abs(c.x), Math.abs(c.z)) < 1 && c.y < 0.4 && c.y > this.shared.uBase.value; if (this._flOn) r.render(this._fl.pos, this._qCam); if (this._sub) { this._gU.uInvMVP.value.copy(this._gU.uMVP.value).invert(); this._run('underPos', this._gRT, {}); } }
       { const c = this.shared.uCam.value, g = (v, m) => Math.max(Math.abs(v) - m, 0), d = Math.hypot(g(c.x, 1), g(c.y, 0.1), g(c.z, 1)) * this._gU.uPixel.value; this._far = d > 0.0017; if (!this._far) this._points(this._grnMat, this._nRT, true); else if (!this._nClear) { r.setRenderTarget(this._nRT); r.clear(true, false, false); } this._nClear = this._far; } // 砂粒が 1 画素よりずっと小さい遠目では省く
-      r.setRenderTarget(this._sRT); r.clear(true, false, false); this._run('shade', this._sRT, {}); if (this.opts.walls) this._run('shadeWall', this._sRT, {}); if (this._sub) { this._run('underVol', this._uRT, {}); this._run('under', this._sRT, {}); } r.setRenderTarget(this._vRT); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(this._vScene, this._qCam); this._points(this._sprMat, this._wRT, true); if (this._sub) this._points(this._bubMat, this._wRT, false); });
+      r.setRenderTarget(this._sRT); r.clear(true, false, false); this._run('shade', this._sRT, {}); if (this.opts.walls) this._run('shadeWall', this._sRT, {}); if (this._sub) { this._run('underVol', this._uRT, {}); this._run('under', this._sRT, {}); } if (this._flOn) { r.setRenderTarget(this._sRT); r.clear(false, true, false); r.render(this._fl.sh, this._qCam); r.render(this._fl.col, this._qCam); } r.setRenderTarget(this._vRT); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(this._vScene, this._qCam); this._points(this._sprMat, this._wRT, true); if (this._sub) this._points(this._bubMat, this._wRT, false); });
   }
   /** 底の高さ[m]。水中の視点が地面にもぐらないために使う */
   groundAt(x, z) { const R = this.R.state[0]; if (this._gz !== this.R.bed.version_) { this._gz = this.R.bed.version_; const a = new Float32Array(R.width * R.height * 4); this._guard(() => this.renderer.readRenderTargetPixels(R, 0, 0, R.width, R.height, a)); this._gh = a; }
     const i = Math.min(R.width - 1, Math.max(0, Math.floor((x + 1.25) / 2.25 * R.width))), j = ((Math.floor((z + 1) / 2 * R.height) % R.height) + R.height) % R.height; return this._gh[(j * R.width + i) * 4 + 3]; }
+  /** 水に浮かぶ物。'none' | 'leaf'(落ち葉) | 'duck'(アヒル) | 'both'。呼ぶたびに最初の位置へ置き直す */
+  setFloats(kind) {
+    const k = ['leaf', 'duck', 'both'].includes(kind) ? kind : 'none'; this.opts.floats = k; const on = k !== 'none'; if (on) { this._initFloats(); const F = this._fl; F.show.set(k !== 'leaf' ? 1 : 0, k !== 'duck' ? 1 : 0); F.init = true; for (const m of F.draws) m.visible = m.userData.leaf ? k !== 'duck' : k !== 'leaf'; } this._flOn = on; return this;
+  }
+  _initFloats() {
+    if (this._fl) return; const rt = [0, 1].map(() => this._rt(FS.FLOATS, 1, { type: THREE.FloatType, count: 3, filter: THREE.NearestFilter })), show = new THREE.Vector2(1, 1), pose = { tA: { value: null }, tB: { value: null }, tC: { value: null } }; const D = this._disposables, gp = { value: this._gRT.textures[0] };
+    const mk = (name, vs, fs, u, o) => { const m = new THREE.RawShaderMaterial({ name, glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...this.shared, ...pose, uMVP: this._gU.uMVP, tGPos: gp, ...u }, ...o }); D.push(m); return m; };
+    const sim = mk('gwFloatSim', FULLSCREEN_VS, FS.FLOAT_SIM_FS, { tState: { value: null }, uDt: { value: 0 }, uInit: { value: 1 }, uShow: { value: show } }, { depthTest: false, depthWrite: false });
+    const over = { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, premultipliedAlpha: true }; const inst = (g, n) => { const q = new THREE.InstancedBufferGeometry(); q.index = g.index; for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.instanceCount = n; D.push(q); return q; };
+    const d = duckMesh(), dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(d.position, 3)); dg.setAttribute('normal', new THREE.BufferAttribute(d.normal, 3)); dg.setIndex(new THREE.BufferAttribute(d.index, 1)); const lg = new THREE.PlaneGeometry(2, 2, 12, 12).rotateX(-Math.PI / 2); lg.deleteAttribute('normal'); lg.deleteAttribute('uv'); const bg = new THREE.BoxGeometry(1, 1, 1); bg.deleteAttribute('normal'); bg.deleteAttribute('uv');
+    const draws = [], scene = (leaf, geo, mat) => { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.userData.leaf = leaf; draws.push(m); return m; }; const pos = new THREE.Scene(), sh = new THREE.Scene(), col = new THREE.Scene();
+    for (const leaf of [0, 1]) { const u = { uLeaf: { value: leaf } }, n = leaf ? FS.LEAVES : FS.DUCKS, geo = inst(leaf ? lg : dg, n), vs = leaf ? FS.LEAF_VS : FS.DUCK_VS, side = leaf ? THREE.DoubleSide : THREE.FrontSide; pos.add(scene(leaf, geo, mk('gwFloatPos' + leaf, vs, FS.FLOAT_POS_FS, u, { side }))); sh.add(scene(leaf, inst(bg, n), mk('gwFloatShadow' + leaf, FS.SHADOW_VS, FS.SHADOW_FS, u, { ...over, side: THREE.BackSide, depthTest: false, depthWrite: false }))); col.add(scene(leaf, geo, mk('gwFloat' + leaf, vs, FS.FLOAT_FS, u, { ...over, side }))); }
+    const ig = new THREE.BufferGeometry(); ig.setAttribute('position', new THREE.BufferAttribute(new Uint8Array(FS.FLOATS), 1)); ig.boundingSphere = this._pts.boundingSphere; D.push(ig); const imp = new THREE.Points(ig, mk('gwFloatImp', FS.FLOAT_IMP_VS, WS.IMPACT_FS, { uTexel: { value: 256 }, uShow: { value: show } }, { transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor })); imp.frustumCulled = false; const is = new THREE.Scene(); is.add(imp);
+    this._fl = { rt, show, pose, sim, draws, pos, sh, col, imp, is, init: true };
+  }
+  _stepFloats(dt) {
+    const F = this._fl, r = this.renderer, U = F.sim.uniforms, R = this.R, a = F.rt[0].textures; F.pose.tA.value = a[0]; F.pose.tB.value = a[1]; F.pose.tC.value = a[2]; U.tState.value = R.state[0].texture; U.tFoamK.value = R.foam[0].textures[2]; U.tVol.value = R.foam[0].textures[3]; U.uDt.value = dt; U.uInit.value = F.init ? 1 : 0; F.init = false; U.uTime.value = this.time;
+    this._quad.material = F.sim; r.setRenderTarget(F.rt[1]); r.render(this._qScene, this._qCam); F.rt.reverse(); const b = F.rt[0].textures; F.pose.tA.value = b[0]; F.pose.tB.value = b[1]; F.pose.tC.value = b[2]; r.setRenderTarget(R.impact); r.render(F.is, this._qCam);
+  }
   setWalls(on) { this.opts.walls = !!on; this._gMesh.geometry.setDrawRange(0, on ? Infinity : this._topCount); return this; }
 
   _run(name, target, set) {
@@ -277,7 +298,7 @@ export class GeoWater extends THREE.Group {
   }
   reset(water = true) {
     this.time = 0; this.frame = 0; this.acc = 0; this._waves = []; this._waveN = 0; this._nextWave = 0.9; this._spawn = [];
-    if (water) { this.setScene(this.sceneName); return this; }
+    if (this._fl) this._fl.init = true; if (water) { this.setScene(this.sceneName); return this; }
     this._guard(() => {
       const r = this.renderer; r.setClearColor(0x000000, 0); for (const t of [...this.R.foam, ...this.R.lace, ...this.R.white, ...this.R.rip, ...this.R.grain, this.R.map, this.R.impact]) { r.setRenderTarget(t); r.clear(true, false, false); } for (const i of [0, 1]) this._run('front', this.R.front[i], { tFrA: null, tFrB: null, uDead: 1 }); for (const v of this.P.front.uniforms.uW.value) v.set(-100, 0, 0, 1);
       for (const t of this.R.sed) this._run('sed', t, { tSed: null, tSedB: null, tBedN: this.R.bed.textures[0], tBedM: this.R.bed.textures[1], uInit: 1, uScene: this.shared.uScene.value });
@@ -318,7 +339,7 @@ export class GeoWater extends THREE.Group {
       this._run('sed', R.sed[1], { ...sd, tSed: R.sed[0].textures[0], tSedB: R.sed[0].textures[1], uCf: ph.cf, uInit: 0 }); R.sed.reverse(); const [sS, sB] = R.sed[0].textures;
       if (!this._far) { this._run('grain', R.grain[1], { ...sd, tPos: R.grain[0].textures[0], tVel: R.grain[0].textures[1], tSed: sS, tSedB: sB, tSurf: R.surf.texture, uNu: nu, uFrame: this.frame }); R.grain.reverse(); }
       this._run('white', R.white[1], { ...fr, tPos: R.white[0].textures[0], tVel: R.white[0].textures[1], tState: st, tSurf: R.surf.texture, tFoam: fF, tFoamK: fK, tFlowUV: fU, tMap: R.map.texture, tEddy: R.eddy.texture, tBedN: R.bed.textures[0], uDt: dt, uTime: this.time, uSpray: L.spray, uFoamGain: L.foam, uFoamLife: ph.foamLife, uFrame: this.frame, uScene: s }); R.white.reverse();
-      this._points(this._impMat, R.impact, true);
+      this._points(this._impMat, R.impact, true); if (this._flOn) this._stepFloats(dt);
       for (let i = 0; i < 2; i++) { this._run('wavelet', R.rip[1], { tRip: R.rip[0].texture, tState: st, tImpact: R.impact.texture, tFoam: fF, tEddy: R.eddy.texture, uDt: dt / 2, uTime: this.time, uFirst: i ? 0 : 1 }); R.rip.reverse(); }
     });
   }

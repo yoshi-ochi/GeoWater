@@ -27,6 +27,7 @@ http://localhost:5188 を開く。ドラッグで回転、ホイールで拡大�
 | `scene` | `sand` / `rock` |
 | `level` | `1` 小波 / `2` 中波 / `3` 荒波 |
 | `breaker` | `spilling` 崩れ波 / `plunging` 巻き波 / `collapsing` 砕け寄せ波 / `surging` 寄せ上がり波、または 0.3〜5 の数値(省略時は波の段階なりの砕け方) |
+| `floats` | `none`(既定)/ `leaf` 落ち葉 / `duck` アヒル / `both`。水に流される物を浮かべ、波と水の動きを見やすくする |
 | `view` | `oblique` `shore` `top` `low` `close` `sea` `section` `under` 水中 `split` 水面ぎわ |
 | `controls` | 付けると視点を操作できる |
 | `quality` | `low` / `medium` / `high`(省略時: スマホは low、PC は medium) |
@@ -49,7 +50,7 @@ scene.add(water);
 water.update(dt, camera); renderer.render(scene, camera);
 ```
 
-`setScene` `setLevel` `setBreaker` `setSun` `setClarity` `setViscosity(海水比)` `setSediment(0〜3)` `setWalls` `reset` `dispose`。奥行きも書き込むので、自分の物体と正しく前後する。例は `examples/`(先に `npm run build`)。
+`setScene` `setLevel` `setBreaker` `setSun` `setClarity` `setViscosity(海水比)` `setSediment(0〜3)` `setFloats('none'|'leaf'|'duck'|'both')` `setWalls` `reset` `dispose`。奥行きも書き込むので、自分の物体と正しく前後する。例は `examples/`(先に `npm run build`)。
 
 ## 仕組み
 

@@ -6,12 +6,12 @@ const tiles = []; const p = await b.newPage(); setTimeout(async () => { console.
 p.on('console', (m) => { if (['error', 'warn', 'warning'].includes(m.type())) console.log(m.type(), m.text().slice(0, 1500)); }); p.on('pageerror', (e) => console.log('ERR', e.message));
 try {
   for (const s of JSON.parse(spec)) {
-    const u = new URLSearchParams({ scene: s.scene, level: s.level, quality: s.quality || 'medium', ...(s.sun ? { 'sun-azimuth': s.sun[0], 'sun-elevation': s.sun[1] } : {}), ...(s.clarity != null ? { clarity: s.clarity } : {}), ...(s.breaker != null ? { breaker: s.breaker } : {}), ...(s.sediment != null ? { sediment: s.sediment } : {}), ...(s.seed ? { seed: s.seed } : {}), ...(s.override ? { override: JSON.stringify(s.override) } : {}) });
+    const u = new URLSearchParams({ scene: s.scene, level: s.level, quality: s.quality || 'medium', ...(s.sun ? { 'sun-azimuth': s.sun[0], 'sun-elevation': s.sun[1] } : {}), ...(s.clarity != null ? { clarity: s.clarity } : {}), ...(s.breaker != null ? { breaker: s.breaker } : {}), ...(s.sediment != null ? { sediment: s.sediment } : {}), ...(s.seed ? { seed: s.seed } : {}), ...(s.floats ? { floats: s.floats } : {}), ...(s.override ? { override: JSON.stringify(s.override) } : {}) });
     const t0 = Date.now(); await p.goto(`http://localhost:${process.env.PORT || 5188}/shot.html?` + u, { waitUntil: 'domcontentloaded' }); await p.waitForFunction('window.ready'); let now = 0; await p.evaluate((v) => { w.setView(v, true); w.draw(); }, s.views[0]); // 遠目では砂粒の計算が省かれるので、先に視点を決める
     for (const t of s.t) {
       await p.evaluate((d) => { w.advance(d); const g = w.renderer.getContext(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); }, t - now); now = t;
-      for (const v of s.views) {
-        await p.evaluate((v, d) => { w.water.setDebug(d); w.setView(v, true); w.draw(); }, v, s.debug || 0);
+      for (const v of s.views) for (const dbg of [].concat(s.debug ?? 0)) {
+        await p.evaluate((v, d) => { w.water.setDebug(d); w.setView(v, true); w.draw(); }, v, dbg);
         const png = Buffer.from((await p.evaluate(() => w.canvas.toDataURL('image/png'))).split(',')[1], 'base64');
         const lab = `${s.scene} L${s.level} ${s.breaker || ''} t${t} ${typeof v === 'string' ? v : 'custom'}`; const bg = await sharp({ create: { width: w, height: h, channels: 3, background: '#c6cdc8' } }).png().toBuffer();
         if (s.stat) console.log('t', t, await p.evaluate(() => { const r = w.renderer, R = w.water.R.white[0], n = R.width, a = new Float32Array(n * n * 4), b = new Float32Array(n * n * 4); r.readRenderTargetPixels(R, 0, 0, n, n, a, undefined, 0); r.readRenderTargetPixels(R, 0, 0, n, n, b, undefined, 1); let k = [0, 0, 0, 0, 0], hi = -9, nan = 0; for (let i = 0; i < a.length; i += 4) { if (!Number.isFinite(a[i])) nan++; if (a[i + 3] > 0) { const q = b[i + 3] | 0; k[q]++; if (q === 1) hi = Math.max(hi, a[i + 1]); } else k[0]++; } return `空き${k[0]} 飛沫${k[1]} 泡${k[2]} 最高${hi.toFixed(2)}m 非数${nan}`; }));

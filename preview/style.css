@@ -22,3 +22,5 @@ input[type=range]{grid-column:1/-1;width:100%;margin:2px 0;accent-color:var(--se
 #breaker { flex-wrap: wrap; } #breaker button { flex: 1 0 auto; white-space: nowrap; padding-inline: 8px; }
 /* 高さが足りない画面では、設定パネルが視点ボタンに重ならないよう横へよける */
 @media(min-width:561px) and (max-height:800px){#views{left:296px}#panel{max-height:calc(100% - 32px);overflow-y:auto}}
+
+.cap{margin:2px 0 4px;color:var(--dim);font-size:13px}#floats button{white-space:nowrap;padding-inline:6px}
