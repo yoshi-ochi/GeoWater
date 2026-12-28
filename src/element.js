@@ -40,7 +40,7 @@ export class GeoWaterElement extends HTMLElement {
     const dt = this._last ? Math.min((t - this._last) / 1000, 0.1) : 1 / 60; if (this._last) this._ft.push(t - this._last); this._last = t;
     if (this._ft.length >= 45) {
       const s = [...this._ft].sort((a, b) => a - b), med = s[22]; this.stats = { fps: 1000 / (this._ft.reduce((a, b) => a + b) / this._ft.length), ms: med, scale: this.scale }; this._ft.length = 0;
-      if (!this.pixelRatio && !this.hasAttribute('fixed')) this._adapt(med);
+      if (!this.pixelRatio && !this.hasAttribute('fixed')) this._adapt(s.slice(0, -2).reduce((a, b) => a + b) / (s.length - 2)); // 単発の引っかかりは除いた平均
       this.dispatchEvent(new CustomEvent('geowater-stats', { detail: this.stats }));
     }
     this.orbit.update(dt); const paused = this.hasAttribute('paused');
@@ -50,13 +50,17 @@ export class GeoWaterElement extends HTMLElement {
     }
     this.water.update(paused ? 0 : dt * this.speed, this.camera); this.renderer.render(this.scene3, this.camera);
   }
-  // 60fps を割り続けたら内部解像度を下げ、余裕があれば戻す。下げても速くならない(他が詰まっている)ときは元に戻して様子を見る
-  _adapt(med) {
-    const set = (v) => { this.scale = v; this.water.resolution = v; };
-    if (this._try) { const d = this._try; this._try = null; if (med > d.med * 1.02) { set(d.scale); this._hold = 5; return; } }
-    if (this._hold > 0) { this._hold--; return; }
-    if (med > 19.5 && this.scale > 0.55) { this._try = { med, scale: this.scale }; set(Math.max(0.55, this.scale * 0.74)); this._cool = 8; }
-    else if (med < 17.2 && this.scale < 1 && (this._cool = (this._cool || 0) - 1) < 0) { set(Math.min(1, this.scale * 1.08)); this._cool = 4; }
+  // 遅いコマが続いたら内部解像度を下げ、必要な分だけ戻す。画面側の上限が 60fps より低い環境(省電力時など)もあるので、
+  // 最小まで下げて出た速さをその環境の上限(_cap)として覚え、それを保てる範囲で最も高い解像度に落ち着かせる
+  _adapt(ms) {
+    const MIN = 0.55, FULL = 16.7, set = (v) => { this.scale = v; this.water.resolution = v; }; const cap = this._cap || FULL;
+    if (ms < cap) this._cap = Math.max(FULL, ms);
+    const heavy = ms > cap * 1.1;
+    if (this._up) { const from = this._up; this._up = 0; if (heavy) { set(from); this._wait = this._back = Math.min(60, (this._back || 4) * 2); return; } } // 上げすぎたら1段戻し、次に試すまでの間隔を延ばす
+    if (heavy && this.scale > MIN) { this._from ||= { ms, scale: this.scale }; set(Math.max(MIN, this.scale * 0.74)); this._wait = 1; return; }
+    if (heavy) { this._cap = ms; const d = this._from; this._from = null; if (d && ms > d.ms * 0.95) set(d.scale); this._wait = 2; return; } // 下げても速くならなければ解像度は原因ではない
+    if (this._wait > 0) { this._wait--; return; }
+    this._from = null; if (this.scale < 1) { this._up = this.scale; set(Math.min(1, this.scale * 1.16)); }
   }
   /** 検証用: 秒数ぶん決定的に進める */
   advance(sec) { const n = Math.round(sec * 60); const g = this.renderer.getContext(), px = new Uint8Array(4); for (let i = 0; i < n; i++) { this.water._step(1 / 60, this.water.q.sub); if (i % 30 === 29) g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } this.water._compose(); this.draw(); }

@@ -71,6 +71,7 @@ node tools/check.mjs sand 16
 node tools/check.mjs rock 16
 node tools/embed-test.mjs
 node tools/fps.mjs 1440 900 2
+node tools/adapt.mjs
 node tools/perf.mjs rock 3 medium
 ```
 
