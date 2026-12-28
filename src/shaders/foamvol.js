@@ -19,18 +19,18 @@ void main() {
 }`;
 export const FOAMVOL_FS = COMMON + NOISE + SCENE_FN + SHELL + /* glsl */`
 in vec3 vP; in vec3 vN; in vec3 vU; in vec3 vV; in vec4 vE; out vec4 outColor; uniform sampler2D tGPos; uniform highp sampler3D tNoise3; uniform float uPixel; uniform vec2 uVK; // uVK = 位置バッファの画素 / 泡の画素
-vec4 fu; vec2 sd2, ag2; float kk, nrm, lodN; vec3 dq; vec2 P0; float H0; bool ex; float ys = 0.0, stz = 1.0; // ex = 高さ場として厳密に進む(巻き込みのない所)
+vec4 fu; vec2 sd2, ag2, us3, ph3, sd3; float kk, nrm, lodN; vec3 dq; vec2 P0; float H0; bool ex; float ys = 0.0, stz = 1.0; // ex = 高さ場として厳密に進む(巻き込みのない所)
 vec2 n3(vec3 q, float l) { return textureLod(tNoise3, q, max(lodN + l, 0.0)).rg; }
 // 接写の気泡。流れに乗る 3D の気泡の断面を、乱れの強さに応じた速さで動かす: 泡が膨らみ、しぼみ、入れ替わる。x = 高さ(0〜1), y = 1cmほどの乱れ
-vec2 froth(vec2 p, float y, float act, float old, vec3 w) {
-  vec2 r = vec2(0.0); float l = lodN - 0.2; for (int i = 0; i < 3 + uZero2; i++) { float wi = w[i]; if (wi < 0.05) continue; vec2 d = i == 0 ? fu.xy : i == 1 ? fu.zw : vec2(0.45 * uTime, 0.0); float a = i == 0 ? ag2.x : ag2.y, s = i == 0 ? sd2.x : sd2.y; vec3 q = vec3(p.x - d.x, y, p.y - d.y);
-    vec3 qa = q * 21.0, qb = q.zyx * 57.0; float e = i == 2 ? 1.1 * uTime : s * act + a * mix(0.05, 0.75, act); /* i = 2: 流れに引き伸ばされた所の代わり。その場で激しく湧き替わる */ qa.y -= e; qb.y -= e * 1.7 + 0.31; vec2 A = textureLod(tNoise3, qa, max(lodN + 1.3, 0.0)).rg, B = textureLod(tNoise3, qb, max(lodN + 2.6, 0.0)).rg;
+vec2 froth(vec2 p, float y, float act, float old, vec4 w) {
+  vec2 r = vec2(0.0); float l = lodN - 0.2; for (int i = 0; i < 4 + uZero2; i++) { float wi = w[i]; if (wi < 0.05) continue; vec2 d = i == 0 ? fu.xy : i == 1 ? fu.zw : us3 * (i == 2 ? ph3.x : ph3.y); float a = i == 0 ? ag2.x : ag2.y, s = i == 0 ? sd2.x : i == 1 ? sd2.y : i == 2 ? sd3.x : sd3.y; vec3 q = vec3(p.x - d.x, y, p.y - d.y);
+    vec3 qa = q * 21.0, qb = q.zyx * 57.0; float e = i > 1 ? s + 0.4 * uTime : s * act + a * mix(0.05, 0.40, act); /* i = 2, 3: 長く運ぶと伸びてしまう所の代わり。今の速さで短く運び、早めに替える */ qa.y -= e; qb.y -= e * 1.7 + 0.31; vec2 A = textureLod(tNoise3, qa, max(lodN + 1.3, 0.0)).rg, B = textureLod(tNoise3, qb, max(lodN + 2.6, 0.0)).rg;
     r.x = max(r.x, wi * mix(B.g * 0.62, max(A.g, B.g * 0.55), old)); r.y += wi * (A.r - 0.5); } return r; }
 // 泡の塊: 表面までの高さの差(正なら泡の中)。模様は流れに乗り、立体なので張り出しや穴もできる
 float field(vec2 p, float h, float y) {
   vec4 W = textureLod(tVol, toUV(p), 0.0); float D = W.x * cutZ(p); if (D < 4e-4) return -h - 0.002;
   float n = W.z, st = smoothstep(1.06, 1.45, stz); // 縦にも変わる模様で張り出しをつくる。切り立つ前面では波と一緒に進む塊
-  if (st > 0.02) { float b = y * 1.25; vec3 q0 = vec3(p.x - fu.x, b + 0.34 * ag2.x, p.y - fu.y) * 10.5, q1 = vec3(p.x - fu.z, b + 0.34 * ag2.y, p.y - fu.w) * 10.5; q0.y += sd2.x; q1.y += sd2.y; n = mix(n, 0.25 * n + 0.75 * (0.5 + 1.15 * nrm * ((1.0 - kk) * (n3(q0, 0.3).x - 0.52) + kk * (n3(q1, 0.3).x - 0.52))), st * 0.92); } // 面を転がり落ちながら、次々に別の塊へ替わる
+  if (st > 0.02) { float b = y * 1.25; vec3 q0 = vec3(p.x - fu.x, b + 0.20 * ag2.x, p.y - fu.y) * 10.5, q1 = vec3(p.x - fu.z, b + 0.20 * ag2.y, p.y - fu.w) * 10.5; q0.y += sd2.x; q1.y += sd2.y; n = mix(n, 0.25 * n + 0.75 * (0.5 + 1.15 * nrm * ((1.0 - kk) * (n3(q0, 0.3).x - 0.52) + kk * (n3(q1, 0.3).x - 0.52))), st * 0.92); } // 面を転がり落ちながら、次々に別の塊へ替わる
   n = max(n, 0.29 * st);
   return D * stz * (-0.31 + 2.00 * n) - 0.0012 - h;
 }
@@ -49,7 +49,7 @@ void main() {
   if (ex) { n = normalize(-gr); } else n = normalize(-gr.x * normalize(vU) - gr.y * vN - gr.z * normalize(vV));
   vec3 V = -d; float nv = dot(n, V); if (nv < 0.05) n = normalize(n + V * (0.05 - nv));
   // 接写では気泡の粒
-  vec4 fx = dFdx(fu), fy = dFdy(fu); vec2 str = vec2(length(vec4(fx.xy, fy.xy)), length(vec4(fx.zw, fy.zw))) / max(length(vec4(dFdx(P0), dFdy(P0))), 1e-6), w2 = clamp(4.0 * vec2(1.0 - kk, kk) - 1.0, 0.0, 1.0) * smoothstep(vec2(1.25), vec2(0.40), str); vec3 w3 = vec3(w2, smoothstep(0.75, 0.25, max(w2.x, w2.y)));
+  vec4 fx = dFdx(fu), fy = dFdy(fu); vec2 str = vec2(length(vec4(fx.xy, fy.xy)), length(vec4(fx.zw, fy.zw))) / max(length(vec4(dFdx(P0), dFdy(P0))), 1e-6), w2 = clamp(4.0 * vec2(1.0 - kk, kk) - 1.0, 0.0, 1.0) * smoothstep(vec2(1.25), vec2(0.40), str); vec4 c2 = cyc2(uTime); ph3 = c2.xy; sd3 = c2.zw * 9.0; us3 = textureLod(tFoamK, toUV(P0), 0.0).zw; float k3 = abs(ph3.x) / (0.5 * CYC2); vec4 w3 = vec4(w2, clamp(3.0 * vec2(1.0 - k3, k3) - 0.5, 0.0, 1.0) * smoothstep(0.75, 0.25, max(w2.x, w2.y)));
   float cavF = 1.0, fin = smoothstep(0.0030, 0.0011, gPx), bub = 0.5, act = sat(0.75 * W.y + 0.9 * textureLod(tFoam, uv, 0.0).x), old = smoothstep(0.75, 0.15, W.y + 0.5 * (W.w - 0.5)); if (fin > 0.0) { float y = h * 1.1 + 0.8 * ys * smoothstep(1.06, 1.45, stz), o = max(0.0016, gPx); vec2 c = froth(p, y, act, old, w3), cx = froth(p + vec2(o, 0.0), y, act, old, w3), cz = froth(p + vec2(0.0, o), y, act, old, w3); bub = c.x; cavF = 1.0 + fin * (0.34 * (bub - 0.62) + 0.55 * c.y); vec2 g = (vec2(cx.x, cz.x) - c.x) * mix(0.0011, 0.0030, old) + (vec2(cx.y, cz.y) - c.y) * mix(0.0065, 0.0025, old); n = normalize(n - vec3(g.x, 0.0, g.y) / o * fin); }
   // 日なたへ向かって進み、ほかの塊の陰を求める
   vec3 L = ex ? uSun : inverse(B) * uSun; float oc = 0.0; for (int i = 1; i <= 3 + uZero2; i++) { float s = 0.0028 * float(i * i) * 0.85 + 0.0015; vec2 ps = p + L.xz * s; float hs = ex ? h + (uSun.y - dot(es, uSun.xz)) * s : h + L.y * s; oc += max(field(ps, hs, ys + uSun.y * s), 0.0); } float sh = exp(-oc * 76.0);

@@ -13,6 +13,9 @@ vec2 toUV(vec2 p) { return (p - DOM_MIN) / DOM_SIZE; }
 vec2 toWorld(vec2 uv) { return DOM_MIN + uv * DOM_SIZE; }
 // 移流座標の 2 相それぞれの、張り替えの番号から決まる乱数(同じ模様へ戻らないようにする)と、張り替えてからの時間[s]
 vec2 cycSeed(float t) { vec2 n = floor(t / CYC + vec2(0.0, 0.5)); return fract(n * 0.6180340 + vec2(0.0, 0.37)); }
+// 強く引き伸ばされる所の短い周期の2相: (経過 xy[秒, 中央が0], 張り替え番号の乱数 zw)。毎回別の模様にして、進んでは戻る動きを防ぐ
+#define CYC2 0.42
+vec4 cyc2(float t) { vec2 g = t / CYC2 + vec2(0.0, 0.5); return vec4((fract(g) - 0.5) * CYC2, fract(sin(floor(g) * vec2(12.99, 78.23) + 1.7) * 437.58)); }
 vec2 cycAge(float t) { return fract(t / CYC + vec2(0.0, 0.5)) * CYC; }
 float sat(float x) { return clamp(x, 0.0, 1.0); }
 float sq(float x) { return x * x; }

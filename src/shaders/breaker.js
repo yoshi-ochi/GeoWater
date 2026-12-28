@@ -27,7 +27,8 @@ float curlW(Front f, float q) { return f.w * smoothstep(0.0, 0.17, q) * smoothst
 // 白く泡立つ場所: 崩れ波は波頭から前面へ広がり、巻き波は先端から始まって着水後に全体へ広がる
 float curlFoam(Front f, float q, float lipOn) {
   float e = max(f.e, 0.0); vec4 c = curve4(q, e, f.P); float pl = smoothstep(0.15, 0.6, f.P);
-  return sat(mix(c.z * smoothstep(0.0, 0.7, e), max(c.w * 0.85 * lipOn * smoothstep(0.25, 0.9, e), c.z * smoothstep(0.92, 1.25, e)), pl)) * smoothstep(9.0, 4.5, e);
+  float sp = mix(0.74, 0.88, smoothstep(1.0, 2.4, e)); /* 巻き波: 泡は着水した所で生まれ、そこから先へ広がる */
+  return sat(mix(c.z * smoothstep(0.0, 0.7, e), max(c.w * 0.85 * lipOn * smoothstep(0.25, 0.9, e), c.z * smoothstep(0.92, 1.25, e) * smoothstep(sp, sp - 0.14, q)), pl)) * smoothstep(9.0, 4.5, e);
 }
 float curlThick(Front f, float q) { vec4 c = curve4(q, max(f.e, 0.0), f.P); return f.J * mix(1.6, 0.09, c.w * smoothstep(0.1, 0.5, f.P) * smoothstep(0.1, 0.5, f.e) * (1.0 - smoothstep(1.2, 1.9, f.e))); } // 水脈の厚み
 `;
@@ -44,7 +45,7 @@ vec3 curlPos(vec2 p0, float eta, out vec3 info) { // info = (巻き込みの割�
     vec3 C = vec3(f.x + r.x * f.J, f.yt + r.y * (f.yc - f.yt), p0.y);
     float ah = smoothstep(0.76, 0.90, q); if (ah > 0.0) C.y = mix(C.y, etaAt(vec2(C.x, p0.y)) + r.y * f.J, ah);
     if (fo > 0.01) { // 渦で盛り上がる塊
-      vec2 a = vec2(q * CURL_LEN * f.J - uTime * 0.30, p0.y); float n = 1.1 * textureLod(tFoamTex, a * 1.1, 5.0).w + 0.75 * textureLod(tFoamTex, a * 2.1 + vec2(0.4 + uTime * 0.13, 0.4), 4.3).w + 0.35 * textureLod(tFoamTex, a * 3.7 + 0.1, 3.4).w - 1.05; vec2 nn = q < 0.30 ? vec2(0.15, 1.0) : normalize(vec2(1.0, 0.75)); C.xy += (uScene == 1 ? vec2(0.0, 1.0) : nn) * n * fo * f.J * (uScene == 1 ? 0.24 : 0.36); // 岩の上では横へ押し出さず、面どうしの突き抜けを防ぐ
+      vec2 a = vec2(q * CURL_LEN * f.J - uTime * 0.10, p0.y); float n = 1.1 * textureLod(tFoamTex, a * 1.1, 5.0).w + 0.75 * textureLod(tFoamTex, a * 2.1 + vec2(0.4 + uTime * 0.13, 0.4), 4.3).w + 0.35 * textureLod(tFoamTex, a * 3.7 + 0.1, 3.4).w - 1.05; vec2 nn = q < 0.30 ? vec2(0.15, 1.0) : normalize(vec2(1.0, 0.75)); C.xy += (uScene == 1 ? vec2(0.0, 1.0) : nn) * n * fo * f.J * (uScene == 1 ? 0.24 : 0.36); // 岩の上では横へ押し出さず、面どうしの突き抜けを防ぐ
     }
     P = mix(P, C, W); info = vec3(max(info.x, W * smoothstep(0.17, 0.30, q) * smoothstep(0.86, 0.72, q)), max(info.y, fo * W), min(info.z, mix(1.0, curlThick(f, q), W)));
   }

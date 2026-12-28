@@ -109,7 +109,7 @@ export class GeoWater extends THREE.Group {
         uWave: Array.from({ length: 5 }, () => new THREE.Vector4(-100, 0, 1, 0)), uWaveB: Array.from({ length: 5 }, () => new THREE.Vector4()) }),
       surface: pass(SS.SURFACE_FS, { tState: null, tBedN: null, tRipple: null, tFlowUV: null, tFoam: null, tMap: null, tRip: null, tVol: null, tSedN: null, uTime: 0, uRipple: 1, uMeniscus: 0.0016 }),
       ripple: pass(SS.RIPPLE_FS, { uTime: 0 }),
-      vol: pass(SS.VOL_FS, { tVol: null, tFlowUV: null, tNoise3: this.shared.tNoise3.value, uTime: 0 }),
+      vol: pass(SS.VOL_FS, { tFoamK: null, tVol: null, tFlowUV: null, tNoise3: this.shared.tNoise3.value, uTime: 0 }),
       foam: pass(SS.FOAM_FS, { ...WT, tFrA: null, tFrB: null, tState: null, tFoam: null, tFlowUV: null, tFoamTex: null, tBedN: null, tSedB: null, tVol: null, tEddy: null, tNoise3: this.shared.tNoise3.value, uDt: 0, uTime: 0, uScene: 0 }),
       bedUp: pass(DS.BED_UP_FS, { tState: null, tBed0: null, tSedB: null }),
       sed: pass(DS.SED_FS, { tBedM: null, tSed: null, tSedB: null, tState: null, tFoam: null, tFlowUV: null, tEddy: null, tBedN: null, uDt: 0, uTime: 0, uStir: 1, uCf: 0.01, uInit: 1, uScene: 0, uWs: new THREE.Vector3(), uUc: new THREE.Vector3(), uPick: new THREE.Vector3(), uDiam: new THREE.Vector3(...SAND.d) }),
@@ -322,7 +322,7 @@ export class GeoWater extends THREE.Group {
   _compose() {
     const R = this.R, L = LEVELS[this.opts.level];
     this._guard(() => {
-      this._points(this._mapMat, R.map, true); this._run('ripple', R.ripple, { uTime: this.time }); this._run('vol', R.vol, { tVol: R.foam[0].textures[3], tFlowUV: R.foam[0].textures[1], uTime: this.time });
+      this._points(this._mapMat, R.map, true); this._run('ripple', R.ripple, { uTime: this.time }); this._run('vol', R.vol, { tFoamK: R.foam[0].textures[2], tVol: R.foam[0].textures[3], tFlowUV: R.foam[0].textures[1], uTime: this.time });
       this._run('surface', R.surf, { tState: R.state[0].texture, tBedN: R.bed.textures[0], tRipple: R.ripple.texture, tFlowUV: R.foam[0].textures[1], tFoam: R.foam[0].textures[0], tMap: R.map.texture, tRip: R.rip[0].texture, tVol: R.foam[0].textures[3], tSedN: R.sed[0].textures[2], uTime: this.time, uRipple: L.ripple });
       const r = this.renderer; r.setRenderTarget(R.caustic); r.setClearColor(0x000000, 0); r.clear(true, false, false); r.render(this._cScene, this._qCam);
     });

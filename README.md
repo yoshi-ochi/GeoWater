@@ -84,6 +84,7 @@ ONLY=sand,2,oblique node tools/fps.mjs 1440 900 2   # ONLY を省くと3場面
 node tools/front2.mjs sand 3 2.8 3.7   # 波の前面の断面(水面の高さ・流速・泡の厚み)
 node tools/adapt.mjs
 node tools/pop.mjs sand 2 4.4      # 泡の模様が急に切り替わっていないか(続く2コマの差)
+node tools/xt.mjs 名前 sand 2 2.7 4.9  # 波と泡の動きのずれ(位置×時間の図 → shots/名前.jpg)
 node tools/perf.mjs rock 3 medium
 node tools/cost.mjs sand 2 oblique   # 要素を入れ切りして負荷を比べる
 node tools/passes.mjs sand 2 medium 1000 625 inner shore   # 処理ごとの GPU 時間
