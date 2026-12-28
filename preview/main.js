@@ -15,7 +15,7 @@ const nm = (x) => x < 0.5 ? '崩れ' : x < 2.5 ? '巻き' : x < 3.3 ? '砕け寄
 const xi = range('xi', Math.log(water.sea.xi), (v) => { water.setBreaker(Math.exp(v)); bb.forEach((b) => b.setAttribute('aria-pressed', false)); }, (v) => `${nm(Math.exp(v))} ${Math.exp(v).toFixed(1)}`);
 const bb = group($('breaker'), [[null, '標準'], ...Object.entries(BREAKERS).map(([k, b]) => [k, b.label.replace('波', '')])], q.get('breaker'), (v) => { water.setBreaker(v); xi(Math.log(water.sea.xi)); });
 const el = range('el', water.opts.sunElevation, (v) => water.setSun(water.opts.sunAzimuth, v)); const az = range('az', water.opts.sunAzimuth, (v) => water.setSun(v, water.opts.sunElevation));
-range('clarity', water.opts.clarity, (v) => water.setClarity(v), (x) => Math.round(x * 100) + '%'); range('visc', 0, (v) => water.setViscosity(10 ** v), (x) => (10 ** x).toFixed(x < 1 ? 1 : 0) + '倍'); range('speed', 1, (v) => { w.speed = v; }, (x) => x.toFixed(2));
+range('clarity', water.opts.clarity, (v) => water.setClarity(v), (x) => Math.round(x * 100) + '%'); range('visc', 0, (v) => water.setViscosity(10 ** v), (x) => (10 ** x).toFixed(x < 1 ? 1 : 0) + '倍'); range('sediment', water.opts.sediment, (v) => water.setSediment(v), (x) => x.toFixed(2)); range('speed', 1, (v) => { w.speed = v; }, (x) => x.toFixed(2));
 $('debug').onchange = (e) => water.setDebug(+e.target.value); $('walls').onchange = (e) => water.setWalls(e.target.checked); $('reset').onclick = () => water.reset();
 $('play').onclick = () => { const p = w.toggleAttribute('paused'); $('play').textContent = p ? '再生' : '一時停止'; $('play').setAttribute('aria-pressed', p); };
 w.addEventListener('geowater-stats', (e) => { $('fps').textContent = Math.round(e.detail.fps) + ' fps'; });

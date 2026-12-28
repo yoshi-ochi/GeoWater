@@ -54,7 +54,7 @@ vec3 grade(vec3 c) {
 }
 `;
 const SCENE_FN = /* glsl */`
-uniform sampler2D tSurf, tFoam, tFlowUV, tFoamK, tMap, tGround, tBedN, tBedM, tBedL, tDetail, tFoamTex, tCaustic, tSky;
+uniform sampler2D tSed, tSedN, tGrain; uniform sampler2D tSurf, tFoam, tFlowUV, tFoamK, tMap, tGround, tBedN, tBedM, tBedL, tDetail, tFoamTex, tCaustic, tSky;
 uniform vec3 uCam, uSun, uSunColor, uAbsorb, uScatter, uGradeLow, uGradeHigh;
 uniform float uTime, uSea, uExposure, uBase; uniform int uScene, uDebug;
 uniform mat4 uInvModel; uniform int uZero2;
@@ -88,13 +88,14 @@ Mat groundMat(vec2 p, vec2 uv, float wet, float lod) {
   vec4 d, d2;
   if (uScene == 0) { d = DET(p * 4.0, 4.0); d2 = DET(p.yx * 0.77 + 0.21, 0.77); } else { d = rockDetail(p, bn.z, bn.xy, 4.0, 0.0); d2 = rockDetail(p, bn.z, bn.xy, 0.8, 0.21); }
   vec2 g = (d.xy - 0.5) * 4.0;
-  vec2 slope = bn.xy;
+  vec4 sN = textureLod(tSedN, uv, 0.0); vec2 sB = textureLod(tFoam, uv, 0.0).zw, slope = bn.xy + sN.xy; // sB = (細かい砂の割合, 重い粒の残り)
   if (uScene == 0) {
     vec3 a = mix(vec3(0.365, 0.300, 0.222), vec3(0.500, 0.428, 0.330), d.z);
     a = mix(a, vec3(0.56, 0.49, 0.395), step(0.80, d.w) * 0.65);          // 石英・貝の粒
-    a = mix(a, vec3(0.135, 0.112, 0.098), step(d.w, 0.105) * 0.72);        // 有色鉱物
+    a = mix(a, vec3(0.135, 0.112, 0.098), step(d.w, 0.105 + 0.42 * sB.y * sB.y) * 0.72);        // 有色鉱物。洗われた所では重い粒が残って増える
     a = mix(a, vec3(0.42, 0.25, 0.15), step(abs(d.w - 0.30), 0.035) * 0.5); // 鉄分のついた粒
-    a *= 0.90 + 0.20 * d2.z; m.rough = 0.92; slope += g * 0.50;
+    a = mix(a, vec3(0.475, 0.405, 0.305) * (0.90 + 0.20 * d.z), 0.55 * sB.x); // 沈んだ細かい砂がかぶさり、粒の粗さが隠れる
+    a *= 0.90 + 0.20 * d2.z; m.rough = 0.92; slope += g * 0.50 * (1.0 - 0.55 * sB.x);
     float id = bm.x * 2.0;
     if (id > 0.99) {
       float r = clamp((id - 1.0) / 0.98, 0.0, 1.0); float f = fract(r * 7.13);
@@ -119,6 +120,8 @@ Mat groundMat(vec2 p, vec2 uv, float wet, float lod) {
     m.rough = 0.88; slope += g * 0.55;
     float id = bm.x * 2.0;
     if (id > 0.95) { a = id > 1.46 ? vec3(0.115, 0.10, 0.088) : mix(vec3(0.44, 0.415, 0.36), vec3(0.545, 0.515, 0.455), d.z); slope = bn.xy * 0.8; }
+    float sv = smoothstep(0.35, 1.7, sN.z + (d.z - 0.5) * 1.6 + (d2.w - 0.5) * 1.2); if (sv > 0.0) { // 窪みにたまった砂
+      vec4 e = DET(p * 4.0 + 0.37, 4.0); vec3 sa = mix(vec3(0.300, 0.255, 0.195), vec3(0.440, 0.385, 0.300), e.z); sa = mix(sa, vec3(0.115, 0.10, 0.09), step(e.w, 0.16 + 0.3 * sB.y) * 0.7); a = mix(a, sa, sv); slope = mix(slope, bn.xy * 0.45 + sN.xy + (e.xy - 0.5) * 1.6, sv); }
     a *= mix(vec3(1.0), vec3(0.60, 0.575, 0.545), wet); m.albedo = a;
   }
   m.n = normalize(vec3(-slope.x, 1.0, -slope.y));
@@ -261,17 +264,22 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
     // 吸収と散乱(濁り・水中の気泡)
     vec3 amb = irradiance(vec3(0,1,0)) * mix(bl.y, 1.0, 0.5) + uSunColor * uSun.y * 0.42 * mix(bl.x, 1.0, 0.35);
     vec3 T = exp(-uAbsorb * path);
-    vec3 silt = uScene == 0 ? vec3(0.40, 0.325, 0.225) : vec3(0.26, 0.255, 0.21);
-    float sd = F.z * (uScene == 0 ? 26.0 : 7.0) * path; float bd = F.y * F.y * (uScene == 0 ? 26.0 : 15.0) * path;
+    vec3 silt = uScene == 0 ? vec3(0.455, 0.352, 0.222) : vec3(0.315, 0.275, 0.205);
+    float od = textureLod(tSedN, uv, 0.0).w, sd = 0.0, slit = 1.0; if (od > 0.02) { // 浮いた砂の濁り: 流れに乗るむらと、日の当たる側の明るさ
+      vec4 fu = textureLod(tFlowUV, uv, 0.0); float k = smoothstep(0.0, 1.0, abs(2.0 * fract(uTime / CYC) - 1.0)); float n = mix(textureLod(tFoamTex, (p - fu.xy) * 1.3, 2.5).w, textureLod(tFoamTex, (p - fu.zw) * 1.3 + 0.37, 2.5).w, k);
+      sd = od * clamp(0.30 + 1.4 * n, 0.15, 1.9) * clamp(path / max(h, 0.003), 1.0, 2.4) * smoothstep(0.0006, 0.012, h); slit = clamp(1.0 + 0.30 * (sd - 1.6 * textureLod(tSedN, uv + uSun.xz * 0.018 / DOM_SIZE, 0.0).w) / (1.0 + 0.5 * od), 0.86, 1.22) * mix(1.08, 0.90, smoothstep(0.4, 4.0, sd));
+      float sf = smoothstep(0.35, 1.0, length(s.xy)); sd = mix(sd, od * (1.35 - 1.05 * smoothstep(0.015, 0.085, h)) * (0.65 + 0.7 * textureLod(tFoamTex, vec2(p.y, vPos.y * 1.3 - uTime * 0.10) * 1.1, 2.5).w), sf); slit = mix(slit, 1.0, sf); // 立った波の面: 砂は足元から立ちのぼり、上ほど澄む
+      if (gPx < 0.0010) { vec4 g = mix(DET((p - fu.xy) * 9.0, 9.0), DET((p - fu.zw) * 9.0 + 0.37, 9.0), k); silt *= 1.0 + smoothstep(0.0010, 0.0004, gPx) * ((g.z - 0.5) * 0.34 - 0.22 * step(g.w, 0.12)); } } // 接写: 雲を作る粒のざらつき
+    float bd = F.y * F.y * (uScene == 0 ? 26.0 : 15.0) * path;
     vec3 sc = uScatter * amb * (1.0 - T);
     float o1 = 1.0 - exp(-sd), o2 = 1.0 - exp(-bd);
-    under = under * T + sc; under = mix(under, silt * amb * 0.80, o1 * 0.80); under = mix(under, vec3(0.56, 0.635, 0.635) * amb * 0.84, o2 * 0.86);
+    under = under * T + sc; under = mix(under, silt * amb * 0.80 * slit, o1 * 0.92); { vec4 gr = texelFetch(tGrain, ivec2(gl_FragCoord.xy), 0); if (gr.a > 0.004) under = mix(under, gr.rgb / gr.a * amb * (uScene == 0 ? 1.0 : 0.62) * slit, 1.0 - exp(-gr.a)); } under = mix(under, vec3(0.56, 0.635, 0.635) * amb * 0.84, o2 * 0.86);
     float up = smoothstep(0.015, 0.10, vPos.y - uSea) * (uScene == 0 ? smoothstep(0.050, 0.115, h) : smoothstep(0.02, 0.06, h)); float cs = max(cw, (uScene == 0 ? 0.75 : 0.38) * smoothstep(0.12, 0.50, length(s.xy)) * (uScene == 0 ? smoothstep(0.045, 0.10, h) : smoothstep(0.015, 0.045, h)) * (0.35 + 0.65 * up)); // 立ち上がった波の面も、底より水の色が見える
     if (cs > 0.02) { // 水脈: 向こう側の空や底の色が厚みに応じて透け、日が当たると内から光る
       float dp = max(vPos.y - bedH(vPos.xz), 0.003), th = min(min(ci.y, 0.075), mix(dp, dp * 1.6, cw)) * 1.4 / max(nv, 0.45); // 足元の浅い所は実際の水深で色が決まる
       vec3 dn = (uScene == 0 ? vec3(0.300, 0.250, 0.180) : vec3(0.120, 0.120, 0.095)) * amb * 0.62, bg = mix(dn, skyL(normalize(R + vec3(0.0, 1e-3, 0.0)), 4.5) * 0.85, smoothstep(-0.25, 0.30, R.y));
       vec3 Tc = exp(-uAbsorb * th * 1.3); float back = pow(max(dot(-V, uSun), 0.0), 3.0) * smoothstep(0.12, 0.01, ci.y);
-      vec3 cu = bg * Tc + mix(uScatter * 0.9 + vec3(0.020, 0.030, 0.024), silt * 0.55, sat(F.z * 0.8)) * (uScene == 0 ? 1.0 : 0.62) * amb * (1.0 - exp(-th * 3.6)) + uSunColor * back * vec3(0.10, 0.17, 0.14) + uSunColor * (1.0 - cw) * up * (uScene == 0 ? vec3(0.066, 0.098, 0.070) : vec3(0.034, 0.056, 0.046)) * (0.35 + 0.65 * pow(max(dot(-V, uSun), 0.0), 1.5)); under = mix(under, cu, smoothstep(0.02, 0.60, cs)); path = mix(path, th, cw);
+      vec3 cu = bg * Tc + mix(uScatter * 0.9 + vec3(0.020, 0.030, 0.024), silt * 0.55, 1.0 - exp(-0.45 * sd)) * (uScene == 0 ? 1.0 : 0.62) * amb * (1.0 - exp(-th * 3.6)) + uSunColor * back * vec3(0.10, 0.17, 0.14) + uSunColor * (1.0 - cw) * up * (uScene == 0 ? vec3(0.066, 0.098, 0.070) : vec3(0.034, 0.056, 0.046)) * (0.35 + 0.65 * pow(max(dot(-V, uSun), 0.0), 1.5)); under = mix(under, cu, smoothstep(0.02, 0.60, cs)); path = mix(path, th, cw);
     }
     // 水面反射と太陽のきらめき
     float var = min(nvar * (uScene == 1 ? 0.55 : 0.30), uScene == 1 ? 0.30 : 0.10); float thin = smoothstep(0.0035, 0.0006, h); // 薄い膜は粒の凹凸を拾ってにじむ
@@ -290,6 +298,7 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
     if (uDebug == 2) col = mix(vec3(0.42, 0.33, 0.21), vec3(0.06, 0.16, 0.25), G.x) + vec3(0.0, 0.16, 0.2) * cover;
     if (uDebug == 3) col = vec3(0.05, 0.07, 0.10) + vec3(0.75, 0.62, 0.42) * textureLod(tMap, uv, 0.0).g + vec3(0.05, 0.30, 0.42) * F.y + vec3(0.3, 0.0, 0.1) * F.x;
     if (uDebug == 5) { vec2 g = vec2(p.x + 1.25, p.y + 1.0) * 20.0, d = abs(fract(g + 0.5) - 0.5) / max(fwidth(g), 1e-4); col = mix(col * 0.35 + vec3(0.05, 0.07, 0.09), vec3(0.45, 0.85, 0.80), smoothstep(1.3, 0.4, min(d.x, d.y))); } // 格子(実際の網目の 8 本に 1 本)
+    if (uDebug == 6) { vec4 b = textureLod(tSedN, uv, 0.0); col = mix(vec3(0.16, 0.20, 0.24), vec3(0.95, 0.70, 0.30), 1.0 - exp(-0.5 * b.w)) + vec3(0.0, 0.35, 0.15) * sat(b.z * 0.7) + vec3(0.35, 0.0, 0.25) * sat(-b.z * 0.7); } // 濁り(橙)・堆積(緑)・侵食(紫)
     if (uDebug == 4) col = vec3(0.45, 0.45, 0.42) * (0.25 + 0.75 * max(dot(normalize(vec3(-s.x, 1.0, -s.y)), uSun), 0.0));
   }
   return col;
@@ -304,6 +313,8 @@ void main() {
 }`;
 export const SHADE_WALL_FS = COMMON + NOISE + SCENE_FN + /* glsl */`
 in vec2 vUv; out vec4 outColor; uniform sampler2D tPos; uniform float uPixel;
+// 浮いた砂の縦の分布。底ほど濃く、かき混ぜが強いほど上まで届く(平均が 1)
+float wallProf(float us, float z) { float r = min(0.13 / (0.4 * us + 1e-3), 12.0); return r * exp(-r * sat(z)) / (1.0 - exp(-r)); }
 vec3 shadeWall(vec3 vPos, vec3 vN, bool curl) {
   vec2 uv = toUV(vPos.xz); vec4 s = textureLod(tSurf, uv, 0.0); float b = bedH(vPos.xz);
   vec3 V = normalize(uCam - vPos); vec2 q = vec2(abs(vN.x) > 0.5 ? vPos.z : vPos.x, vPos.y);
@@ -317,7 +328,7 @@ vec3 shadeWall(vec3 vPos, vec3 vN, bool curl) {
     if (esc) under = mix(uScatter * 1.5 + 0.10, vec3(0.42, 0.52, 0.53), 0.5) * amb * 0.62;
     vec3 T = exp(-uAbsorb * path * 1.0); col = under * T + uScatter * amb * (1.0 - T);
     col = mix(col, vec3(0.56, 0.635, 0.635) * amb * 0.85, (1.0 - exp(-F.y * F.y * 22.0 * path)) * 0.8 * smoothstep(-0.10, 0.0, vPos.y - s.w));
-    if (uScene == 0) col = mix(col, vec3(0.40, 0.325, 0.225) * amb * 0.8, (1.0 - exp(-F.z * 16.0 * path)) * 0.7);
+    col = mix(col, (uScene == 0 ? vec3(0.455, 0.352, 0.222) : vec3(0.315, 0.275, 0.205)) * amb * 0.8, (1.0 - exp(-textureLod(tSedN, uv, 0.0).w * min(path, 0.10) / max(s.z, 0.012) * wallProf(textureLod(tSed, uv, 0.0).w, (vPos.y - b) / max(s.z, 1e-3)))) * 0.88);
     float f = fresnelW(max(dot(vN, V), 0.02)); col = mix(col, skyL(reflect(-V, vN), 5.0), f);
     // 水面のふち
     float rim = smoothstep(0.0045, 0.0, abs(s.w - vPos.y)); col = mix(col, skyL(vec3(vN.x, 0.8, vN.z), 5.0) * 0.8, rim * (curl ? 0.0 : 0.55));

@@ -7,7 +7,7 @@ import { Orbit, VIEWS, ROCK_VIEWS } from './orbit.js';
  * 画面外では自動停止し、重い端末では解像度を下げて滑らかさを保つ。
  */
 export class GeoWaterElement extends HTMLElement {
-  static observedAttributes = ['scene', 'level', 'view', 'paused', 'sun-azimuth', 'sun-elevation', 'clarity', 'breaker'];
+  static observedAttributes = ['scene', 'level', 'view', 'paused', 'sun-azimuth', 'sun-elevation', 'clarity', 'breaker', 'sediment'];
   connectedCallback() {
     if (this._on) return; this._on = true;
     if (!this.style.display) this.style.display = 'block'; this.style.position ||= 'relative'; this.style.overflow = 'hidden';
@@ -19,10 +19,10 @@ export class GeoWaterElement extends HTMLElement {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: c, antialias: false, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: this.hasAttribute('preserve') });
     r.setClearColor(0x000000, 0); this.scene3 = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(34, 1, 0.03, 30);
     const n = (k, d) => { const v = parseFloat(this.getAttribute(k)); return Number.isFinite(v) ? v : d; };
-    const water = await GeoWater.create(r, { scene: this.getAttribute('scene') || 'sand', level: n('level', 2), quality: this.getAttribute('quality') || (matchMedia('(pointer:coarse)').matches ? 'low' : 'medium'), sunAzimuth: n('sun-azimuth', undefined), sunElevation: n('sun-elevation', undefined), clarity: n('clarity', 0.6), breaker: this.getAttribute('breaker'), seed: n('seed', 1), walls: this.getAttribute('walls') !== 'off', override: JSON.parse(this.getAttribute('override') || '{}') });
+    const water = await GeoWater.create(r, { scene: this.getAttribute('scene') || 'sand', level: n('level', 2), quality: this.getAttribute('quality') || (matchMedia('(pointer:coarse)').matches ? 'low' : 'medium'), sunAzimuth: n('sun-azimuth', undefined), sunElevation: n('sun-elevation', undefined), clarity: n('clarity', 0.6), sediment: n('sediment', 1), breaker: this.getAttribute('breaker'), seed: n('seed', 1), walls: this.getAttribute('walls') !== 'off', override: JSON.parse(this.getAttribute('override') || '{}') });
     if (!this._on) { water.dispose(); r.dispose(); return; } this.water = water;
     { // 準備中に変わった属性を反映
-      const o = water.opts, sc = this.getAttribute('scene') || 'sand'; if (sc !== water.sceneName) water.setScene(sc); if (n('level', 2) !== o.level) water.setLevel(n('level', 2)); if (n('clarity', 0.6) !== o.clarity) water.setClarity(n('clarity', 0.6));
+      const o = water.opts, sc = this.getAttribute('scene') || 'sand'; if (sc !== water.sceneName) water.setScene(sc); if (n('level', 2) !== o.level) water.setLevel(n('level', 2)); if (n('clarity', 0.6) !== o.clarity) water.setClarity(n('clarity', 0.6)); water.setSediment(n('sediment', 1));
       const az = n('sun-azimuth', o.sunAzimuth), el = n('sun-elevation', o.sunElevation); if (az !== o.sunAzimuth || el !== o.sunElevation) water.setSun(az, el);
     }
     this.scene3.add(this.water); this.orbit = new Orbit(this.camera, c); this.setView(VIEWS[this.getAttribute('view')] ? this.getAttribute('view') : 'oblique', true); if (!this.hasAttribute('controls')) c.style.pointerEvents = 'none';
@@ -72,7 +72,7 @@ export class GeoWaterElement extends HTMLElement {
   }
   attributeChangedCallback(k, a, b) {
     if (!this.water || a === b) return; const w = this.water, o = w.opts;
-    if (k === 'scene') w.setScene(b); if (k === 'level') w.setLevel(+b); if (k === 'view' && VIEWS[b]) this.setView(b); if (k === 'sun-azimuth') w.setSun(+b, o.sunElevation); if (k === 'sun-elevation') w.setSun(o.sunAzimuth, +b); if (k === 'clarity') w.setClarity(+b); if (k === 'breaker') w.setBreaker(b);
+    if (k === 'scene') w.setScene(b); if (k === 'level') w.setLevel(+b); if (k === 'view' && VIEWS[b]) this.setView(b); if (k === 'sun-azimuth') w.setSun(+b, o.sunElevation); if (k === 'sun-elevation') w.setSun(o.sunAzimuth, +b); if (k === 'clarity') w.setClarity(+b); if (k === 'sediment') w.setSediment(b ?? 1); if (k === 'breaker') w.setBreaker(b);
   }
   disconnectedCallback() { cancelAnimationFrame(this._raf); this._ro?.disconnect(); this._io?.disconnect(); this.orbit?.dispose(); this.water?.dispose(); this.renderer?.dispose(); this.water = null; this.replaceChildren(); this._on = false; }
 }

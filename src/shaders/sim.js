@@ -118,7 +118,7 @@ void main() {
 // 水面を描画解像度に整える。S0 = (傾きx, 傾きz, 水深, 水面高)
 export const SURFACE_FS = COMMON + /* glsl */`
 in vec2 vUv; out vec4 outColor;
-uniform sampler2D tState, tBedN, tRipple, tFlowUV, tFoam, tMap, tRip;
+uniform sampler2D tState, tBedN, tRipple, tFlowUV, tFoam, tMap, tRip, tSedN;
 uniform float uTime, uRipple, uMeniscus;
 ivec2 N;
 vec4 T(ivec2 c) { c.x = clamp(c.x, 0, N.x - 1); c.y = (c.y + N.y) % N.y; return texelFetch(tState, c, 0); }
@@ -138,7 +138,7 @@ void main() {
     dW += d * wet; dE += d * wet * eta; dH += d * s.x;
   }
   float idx = float(N.y) / 2.0; dW *= idx; dE *= idx; dH *= idx;
-  vec4 bed = textureLod(tBedN, vUv, 0.0);
+  vec4 bed = textureLod(tBedN, vUv, 0.0); { vec4 sn = texture(tSedN, vUv); bed.z += sn.z * 1e-3; bed.xy += sn.xy; } // 積もった砂・削れた砂
   float h = 0.0; vec2 sl = bed.xy;
   if (Hs > 1e-6) {
     // 溜まった水は平らな水面として岩と交差させ、薄い膜は底面に沿わせる
@@ -195,10 +195,10 @@ void main() {
   outColor = vec4(s, 1.0);
 }`;
 
-// 乱れ・水中の気泡・濁りの移流。F = (乱れの強さ, 気泡, 濁り, -), U = さざ波の移流座標 2 相, K = 粒の発生率(泡, 飛沫, 噴き上がる速さ, ひずみ)
+// 乱れ・水中の気泡の移流。F = (乱れの強さ, 気泡, 砂の細粒, 砂の重い粒), U = さざ波の移流座標 2 相, K = 粒の発生率(泡, 飛沫, 噴き上がる速さ, ひずみ)
 export const FOAM_FS = COMMON + BREAKER_FN + /* glsl */`
 in vec2 vUv; layout(location=0) out vec4 outF; layout(location=1) out vec4 outU; layout(location=2) out vec4 outK;
-uniform sampler2D tState, tFoam, tFlowUV, tFoamTex, tBedN; uniform float uDt, uTime, uSilt; uniform int uScene;
+uniform sampler2D tState, tFoam, tFlowUV, tFoamTex, tBedN, tSedB; uniform float uDt, uTime; uniform int uScene;
 vec2 vel(vec4 s) { return s.yz / max(s.x, 5e-4); }
 void main() {
   vec4 s = texture(tState, vUv); vec2 u = vel(s); vec2 wp = toWorld(vUv); u = vel(texture(tState, vUv - 0.5 * uDt * u / DOM_SIZE)); u *= smoothstep(2e-4, 1.5e-3, s.x);
@@ -216,9 +216,9 @@ void main() {
   float dryN = 1.0 - smoothstep(0.0, 8e-4, min(min(w.x, ea.x), min(so.x, no.x))), edge = dryN * smoothstep(0.05, 0.30, dot(u, -normalize(vec2(ea.x - w.x, no.x - so.x) + 1e-6))) * smoothstep(3e-4, 2e-3, s.x);
   F.x = F.x * exp(-uDt / 0.95); F.x += (1.0 - F.x) * (1.0 - exp(-uDt * (cf * 14.0 + brk * 10.0 + imp * 14.0 + fall * 5.0 + shear * 3.0)));
   F.y = min(F.y * exp(-uDt / 0.80) + (cf * 9.0 + brk * 5.0 + imp * 7.0 + fall * 2.0 + shear * 0.5) * uDt * (1.0 - F.y), 1.0);
-  float stir = smoothstep(0.35, 1.1, sp) * smoothstep(0.0015, 0.006, s.x) + 2.5 * brk + 1.5 * cf; F.z = min(F.z * exp(-uDt / 1.6) + stir * uSilt * uDt * (1.0 - F.z), 1.0); if (s.x < 2e-5) F.xyz = vec3(0.0);
+  if (s.x < 2e-5) F.xy = vec2(0.0); F.zw = texture(tSedB, vUv).yz; // 描画で使うテクスチャの数を抑えるため、砂の表面の状態を相乗りさせる
   float var = 0.25 + 1.5 * textureLod(tFoamTex, wp * 0.5 + vec2(0.07, 0.0) * floor(uTime * 0.5), 5.0).w * smoothstep(0.35, 0.6, textureLod(tFoamTex, wp * 0.5 + vec2(0.07, 0.0) * floor(uTime * 0.5), 5.0).w);
-  outF = vec4(F.xyz, 1.0); outU = clamp(U, -4.0, 4.0);
+  outF = F; outU = clamp(U, -4.0, 4.0);
   outK = vec4((brk * 16.0 + shear * 1.5 + fall * 6.0 + imp * 26.0) * var + edge * (uScene == 0 ? 13.0 : 3.0) + F.y * F.y * (uScene == 1 ? 5.5 : 1.6) * deep, imp * 60.0 + fall * 2.0 + brk * (uScene == 1 ? 5.0 : 2.0), min(0.50 + 2.30 * max(un, 0.0) + 0.25 * sp, 3.1), min(abs(div) + abs(curl), 60.0));
 }`;
 
