@@ -17,16 +17,17 @@ export class Orbit {
     on('contextmenu', (e) => e.preventDefault());
   }
   pan(dx, dy) { const s = this.d * 0.0011; const r = new THREE.Vector3(Math.cos(this.az), 0, -Math.sin(this.az)), f = new THREE.Vector3(Math.sin(this.az), 0, Math.cos(this.az)); this.t.addScaledVector(r, -dx * s).addScaledVector(f, -dy * s); }
-  clamp() { this.pol = Math.min(1.56, Math.max(0.02, this.pol)); this.d = Math.min(7, Math.max(0.28, this.d)); this.t.clamp(new THREE.Vector3(-1, -0.3, -1), new THREE.Vector3(1, 0.3, 1)); }
+  clamp() { const s = Math.sin(this.pol), x = this.t.x + this.d * s * Math.sin(this.az), z = this.t.z + this.d * s * Math.cos(this.az); this.pol = Math.min(Math.max(Math.abs(x), Math.abs(z)) < 0.98 ? 2.3 : 1.56, // 箱の中でだけ、水面の下へ回り込める
+    Math.max(0.02, this.pol)); this.d = Math.min(7, Math.max(0.20, this.d)); this.t.clamp(new THREE.Vector3(-1, -0.3, -1), new THREE.Vector3(1, 0.3, 1)); }
   set(v, snap) { this.az = v.az; this.pol = v.pol; this.d = v.d; this.t.fromArray(v.t); if (snap) { Object.assign(this.cur, { az: v.az, pol: v.pol, d: v.d }); this.cur.t.copy(this.t); } else { while (this.az - this.cur.az > Math.PI) this.cur.az += 2 * Math.PI; while (this.az - this.cur.az < -Math.PI) this.cur.az -= 2 * Math.PI; } }
   update(dt) {
     const k = 1 - Math.exp(-dt * 7), c = this.cur; c.az += (this.az - c.az) * k; c.pol += (this.pol - c.pol) * k; c.d += (this.d - c.d) * k; c.t.lerp(this.t, k);
-    const s = Math.sin(c.pol); this.cam.position.set(c.t.x + c.d * s * Math.sin(c.az), c.t.y + c.d * Math.cos(c.pol), c.t.z + c.d * s * Math.cos(c.az)); this.cam.up.set(0, 1, 0); if (c.pol < 0.05) this.cam.up.set(-Math.sin(c.az), 0, -Math.cos(c.az)); this.cam.lookAt(c.t);
+    const s = Math.sin(c.pol); this.cam.position.set(c.t.x + c.d * s * Math.sin(c.az), c.t.y + c.d * Math.cos(c.pol), c.t.z + c.d * s * Math.cos(c.az)); { const p = this.cam.position; if (this.floor && Math.max(Math.abs(p.x), Math.abs(p.z)) < 1) p.y = Math.max(p.y, this.floor(p.x, p.z) + 0.035); } this.cam.up.set(0, 1, 0); if (c.pol < 0.05) this.cam.up.set(-Math.sin(c.az), 0, -Math.cos(c.az)); this.cam.lookAt(c.t);
   }
   dispose() { this._off?.forEach((f) => f()); }
 }
 // 視点。az は +z から +x へ測る方位、+x が陸
-export const ROCK_VIEWS = { low: { az: 1.02, pol: 1.28, d: 1.9, t: [0.1, 0.06, 0.02] }, close: { az: 1.25, pol: 0.80, d: 0.80, t: [0.20, 0.04, 0.05] } };
+export const ROCK_VIEWS = { under: { az: -1.35, pol: 1.66, d: 0.50, t: [-0.36, -0.045, 0.10], fov: 62 }, split: { az: -1.35, pol: 1.56, d: 0.50, t: [-0.36, 0.0, 0.10], fov: 58 }, low: { az: 1.02, pol: 1.28, d: 1.9, t: [0.1, 0.06, 0.02] }, close: { az: 1.25, pol: 0.80, d: 0.80, t: [0.20, 0.04, 0.05] } };
 export const VIEWS = {
   oblique: { label: '斜め上', az: 0.95, pol: 0.98, d: 4.35, t: [0, -0.16, 0] },
   shore: { label: '岸から', az: Math.PI / 2, pol: 1.13, d: 1.75, t: [0.12, 0, 0] },
@@ -34,5 +35,7 @@ export const VIEWS = {
   low: { label: '低い位置', az: 1.02, pol: 1.40, d: 1.25, t: [0.18, 0.03, 0.02] },
   close: { label: '接写', az: 1.25, pol: 0.86, d: 0.62, t: [0.32, 0.02, 0.05] },
   sea: { label: '沖から', az: -1.25, pol: 1.12, d: 2.5, t: [0.05, 0, 0] },
+  under: { label: '水中', az: -1.42, pol: 1.68, d: 0.42, t: [-0.50, -0.028, 0], fov: 62 },
+  split: { label: '水面ぎわ', az: -1.42, pol: 1.555, d: 0.42, t: [-0.50, 0.0, 0], fov: 58 },
   section: { label: '断面', az: 0.0, pol: 1.36, d: 2.9, t: [0, -0.10, 0.5] },
 };

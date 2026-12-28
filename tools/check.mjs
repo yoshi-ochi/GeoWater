@@ -11,7 +11,7 @@ try {
       for (let k = 1; k <= 4; k++) {
         w.advance(sec / 4); const rt = w.water.R.state[0]; const f = new Float32Array(rt.width * rt.height * 4); R.readRenderTargetPixels(rt, 0, 0, rt.width, rt.height, f);
         for (let i = 0; i < f.length; i++) { if (!Number.isFinite(f[i])) nan++; else if (i % 4 === 0) hmax = Math.max(hmax, f[i]); }
-        for (const [az, el] of [[145, 42], [262, 14], [20, 70]]) { w.water.setSun(az, el); for (const v of ['oblique', 'shore', 'low', 'close', 'section']) { w.setView(v, true); w.draw(); const W = w.canvas.width, H = w.canvas.height, px = new Uint8Array(W * H * 4); g.readPixels(0, 0, W, H, g.RGBA, g.UNSIGNED_BYTE, px);
+        for (const [az, el] of [[145, 42], [262, 14], [20, 70]]) { w.water.setSun(az, el); for (const v of ['oblique', 'shore', 'low', 'close', 'section', 'under', 'split']) { w.setView(v, true); w.draw(); const W = w.canvas.width, H = w.canvas.height, px = new Uint8Array(W * H * 4); g.readPixels(0, 0, W, H, g.RGBA, g.UNSIGNED_BYTE, px);
           for (let i = 0; i < px.length; i += 4) { if (px[i + 3] < 255) continue; n++; const a = Math.max(px[i], px[i + 1], px[i + 2]), c = Math.min(px[i], px[i + 1], px[i + 2]); if (c === 255) white++; if (a === 0) black++; hi = Math.max(hi, c); lo = Math.min(lo, a); } } }
       }
       return { pixels: n, white, black, 最暗: lo, 最明: hi, 非数: nan, 最大水深cm: +(hmax * 100).toFixed(1) };

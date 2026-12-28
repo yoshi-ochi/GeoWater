@@ -98,5 +98,6 @@ void main() {
   float w = mix(B.z, 0.5 * (Bu.z + Bd.z), uRock == 1 ? 0.40 : 0.62); w += (tgt - w) * (1.0 - exp(-uDt * (tgt > w ? 18.0 : 9.0)));
   if (uRock == 1) w = min(w, min(texelFetch(tFrB, ivec2(c.x, (c.y + 1) % n), 0).z, texelFetch(tFrB, ivec2(c.x, (c.y - 1 + n) % n), 0).z) + 0.07); // 1 列だけ飛び出さないよう、強さの変わり方に上限を置く
   if (xn > 0.97 || (e > 1.0 && J < 0.006)) xn = 2.0;
+  else if (uRock == 0) w = min(w, min(texelFetch(tFrB, ivec2(c.x, (c.y + 2) % n), 0).z, texelFetch(tFrB, ivec2(c.x, (c.y - 2 + n) % n), 0).z) + 0.075); // 砕け始めの両端が四角く切れないよう、強さを沿岸方向になだらかにする
   outA = vec4(xn, yc, yt, v); outB = vec4(e, P, xn > 1.5 ? 0.0 : w, J);
 }`;

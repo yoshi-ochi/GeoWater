@@ -25,7 +25,7 @@ export class GeoWaterElement extends HTMLElement {
       const o = water.opts, sc = this.getAttribute('scene') || 'sand'; if (sc !== water.sceneName) water.setScene(sc); if (n('level', 2) !== o.level) water.setLevel(n('level', 2)); if (n('clarity', 0.6) !== o.clarity) water.setClarity(n('clarity', 0.6)); water.setSediment(n('sediment', 1));
       const az = n('sun-azimuth', o.sunAzimuth), el = n('sun-elevation', o.sunElevation); if (az !== o.sunAzimuth || el !== o.sunElevation) water.setSun(az, el);
     }
-    this.scene3.add(this.water); this.orbit = new Orbit(this.camera, c); this.setView(VIEWS[this.getAttribute('view')] ? this.getAttribute('view') : 'oblique', true); if (!this.hasAttribute('controls')) c.style.pointerEvents = 'none';
+    this.scene3.add(this.water); this.orbit = new Orbit(this.camera, c); this.orbit.floor = (x, z) => (this.camera.position.y < 0.3 ? this.water.groundAt(x, z) : -9); this.setView(VIEWS[this.getAttribute('view')] ? this.getAttribute('view') : 'oblique', true); if (!this.hasAttribute('controls')) c.style.pointerEvents = 'none';
     this.scale = 1; this.speed = 1; this.visible = true; this.stats = { fps: 0, ms: 0 }; this._ft = []; this._last = 0;
     this._ro = new ResizeObserver(() => this.resize()); this._ro.observe(this); this._io = new IntersectionObserver((e) => { this.visible = e[0].isIntersecting; this._last = 0; }); this._io.observe(this); this.resize();
     if (!this.hasAttribute('manual')) { const loop = (t) => { this._raf = requestAnimationFrame(loop); this._tick(t); }; this._raf = requestAnimationFrame(loop); }
@@ -33,7 +33,7 @@ export class GeoWaterElement extends HTMLElement {
   }
   resize() {
     const w = this.clientWidth || 1, h = this.clientHeight || 1; const pr = this.pixelRatio || Math.min(devicePixelRatio || 1, 2, Math.max(Math.sqrt(3.2e6 / (w * h)), 0.75));
-    this.renderer.setPixelRatio(pr); this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.fov = w < h ? 34 * Math.min(2.1, 1 + (h / w - 1) * 0.95) : 34; this.camera.updateProjectionMatrix(); this._dirty = true;
+    this.renderer.setPixelRatio(pr); this.renderer.setSize(w, h, false); this.camera.aspect = w / h; { const f = this._fov || 34; this.camera.fov = Math.min(100, w < h ? f * Math.min(2.1, 1 + (h / w - 1) * 0.95 * 34 / f) : f); } this.camera.updateProjectionMatrix(); this._dirty = true;
   }
   _tick(t) {
     if (!this.visible || document.hidden) { this._last = 0; return; }
@@ -68,7 +68,7 @@ export class GeoWaterElement extends HTMLElement {
   setView(v, snap) {
     let o = typeof v === 'string' ? (this.water.sceneName === 'rock' && ROCK_VIEWS[v]) || VIEWS[v] : v;
     if (v === 'low' && this.water.sceneName === 'sand') { const S = this.water.sea, up = Math.max(0, S.slope * (1 - S.shore) - 0.138 * 0.9); o = { ...o, pol: o.pol - up * 2.2, t: [o.t[0], o.t[1] + up * 0.6, o.t[2]] }; } // 急な浜では砂に隠れない高さへ
-    this.orbit.set(o, snap);
+    if ((this._fov || 34) !== (o.fov || 34)) { this._fov = o.fov || 34; if (this._ro) this.resize(); } this.orbit.set(o, snap);
   }
   attributeChangedCallback(k, a, b) {
     if (!this.water || a === b) return; const w = this.water, o = w.opts;

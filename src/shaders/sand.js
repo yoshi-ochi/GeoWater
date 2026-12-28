@@ -75,7 +75,8 @@ export const GRAIN_VS = COMMON + GRAIN + /* glsl */`uniform sampler2D tPos, tVel
 void main() {
   int n = textureSize(tPos, 0).x; ivec2 c = ivec2(gl_VertexID % n, gl_VertexID / n); vec4 P = texelFetch(tPos, c, 0); float s = texelFetch(tVel, c, 0).w; vC = vec4(0.0); vD = vec2(0.0); if (P.w <= 0.0) CULL
   vec3 X = P.xyz; vec4 sf = textureLod(tSurf, toUV(X.xz), 0.0); float dep = sf.w - P.y;
-  if (dep > 8e-4 && sf.z > 1e-3) for (int i = 0; i < 3; i++) { vec3 V = normalize(vec3(X.x, sf.w, X.z) - uCam), R = refract(V, normalize(vec3(-sf.x, 1.0, -sf.y)), 0.7463); vec2 o = R.xz * min(dep / max(-R.y, 0.35), 0.25); X = vec3(P.x - o.x, sf.w, P.z - o.y); sf = textureLod(tSurf, toUV(X.xz), 0.0); dep = max(sf.w - P.y, 0.0); X.y = sf.w; }
+  bool sub = uCam.y < textureLod(tSurf, toUV(uCam.xz), 0.0).w && max(abs(uCam.x), abs(uCam.z)) < 1.0; // 水中のカメラには屈折なしで見える
+  if (dep > 8e-4 && sf.z > 1e-3 && !sub) for (int i = 0; i < 3; i++) { vec3 V = normalize(vec3(X.x, sf.w, X.z) - uCam), R = refract(V, normalize(vec3(-sf.x, 1.0, -sf.y)), 0.7463); vec2 o = R.xz * min(dep / max(-R.y, 0.35), 0.25); X = vec3(P.x - o.x, sf.w, P.z - o.y); sf = textureLod(tSurf, toUV(X.xz), 0.0); dep = max(sf.w - P.y, 0.0); X.y = sf.w; }
   if (abs(X.x) > 1.0 || abs(X.z) > 1.0) CULL
   vec4 a = uMVP * vec4(X, 1.0); if (a.w < 0.02) CULL float dist = length(uCam - X), R = grainD(s) * 0.5 / (dist * uPixel), R1 = max(R, 0.62);
   float od = textureLod(tSedN, toUV(P.xz), 0.0).w, z = sat((P.y - (sf.w - max(sf.z, 1e-3))) / max(sf.z, 1e-3)); // 濁りの奥にある粒ほど見えにくい

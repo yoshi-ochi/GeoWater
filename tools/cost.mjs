@@ -1,0 +1,10 @@
+// 要素ごとの負荷を、同じページで交互に入れ切りして測る(PCの混み具合に左右されにくい): node tools/cost.mjs scene level 視点 [幅] [高さ] [時刻]
+import puppeteer from 'puppeteer-core'; import fs from 'node:fs'; const [, , sc = 'sand', lv = 2, vw = 'oblique', W = 1000, H = 625, T = 4.8] = process.argv;
+const b = await puppeteer.connect({ browserWSEndpoint: fs.readFileSync('shots/ws.txt', 'utf8'), defaultViewport: null }); const p = await b.newPage(); setTimeout(async () => { console.log('時間切れ'); await p.close().catch(() => {}); process.exit(2); }, 55000).unref(); await p.setViewport({ width: +W, height: +H });
+try { await p.goto(`http://localhost:${process.env.PORT || 5188}/shot.html?scene=${sc}&level=${lv}`); await p.waitForFunction('window.ready');
+  console.log(sc, lv, vw, await p.evaluate(async (vw, T) => { w.advance(T); w.setView(vw, true); w.draw(); const W = w.water, gl = w.renderer.getContext(), run = W._run.bind(W), pts = W._points.bind(W), px = new Uint8Array(4), off = new Set(); W._run = (n, ...a) => off.has(n) ? 0 : run(n, ...a); W._points = (m, ...a) => off.has(m.name) ? 0 : pts(m, ...a);
+    const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px), frame = (sim) => { if (sim) { W._step(1 / 60, W.q.sub); W._compose(); } w.draw(); };
+    const V = { 全部: {}, 計算なし: { sim: 0 }, 厚い泡なし: { vis: 0 }, 着色なし: { off: ['shade'] }, 泡の表なし: { off: ['vol'] }, 水中なし: { off: ['under', 'underVol', 'underPos'] }, 粒なし: { off: ['gwSpray', 'gwGrain', 'gwBubble'] } }, R = {}; for (const k in V) R[k] = [];
+    for (let r = 0; r < 7; r++) for (const [k, v] of Object.entries(V)) { off.clear(); (v.off || []).forEach((x) => off.add(x)); if (W._vMesh) W._vMesh.visible = v.vis !== 0; sync(); const t = performance.now(); for (let i = 0; i < 6; i++) frame(v.sim !== 0); sync(); R[k].push((performance.now() - t) / 6); await new Promise((q) => setTimeout(q, 15)); }
+    const med = (a) => a.sort((x, y) => x - y)[a.length >> 1], A = med(R.全部); return `1コマ ${A.toFixed(1)}ms | ` + Object.keys(V).slice(1).map((k) => `${k} -${(A - med(R[k])).toFixed(1)}`).join(' | '); }, vw, +T));
+} finally { await p.close(); b.disconnect(); } process.exit(0);

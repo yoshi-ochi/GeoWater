@@ -7,6 +7,9 @@ import { FRONT_FS } from './shaders/breaker.js';
 import * as WS from './shaders/white.js';
 import * as DS from './shaders/sand.js';
 import { waveTextures } from './wave-table.js';
+import * as VS from './shaders/foamvol.js';
+import * as US from './shaders/under.js';
+import { foamNoise } from './foam-noise.js';
 
 export const SCENES = { sand: 0, rock: 1 };
 // 太陽の既定の向き(方位, 高さ)。砂浜は沖側からの逆光で波が透け、岩礁は横からの光で岩の立体が出る
@@ -71,11 +74,11 @@ export class GeoWater extends THREE.Group {
     c.addEventListener('webglcontextrestored', this._onRestore); this.setSun(this.opts.sunAzimuth, this.opts.sunElevation, true); this._bakeStatic(); this.setScene(this.opts.scene); this.started = true; }
   async _warm(scene) {
     const r = this.renderer, g = this._quad.geometry, off = new THREE.Scene(), scr = new THREE.Scene(); const add = (sc, m, geo = g) => { const o = new THREE.Mesh(geo, m); o.frustumCulled = false; sc.add(o); };
-    for (const [k, m] of Object.entries(this.P)) if (k !== 'height' + (1 - scene)) add(off, m); add(off, this._gMesh.material, this._gMesh.geometry); add(off, this._cMesh.material, this._cMesh.geometry); add(scr, this.surface.material); for (const m of [this._mapMat, this._impMat, this._sprMat]) add(off, m, this._pts); add(off, this._grnMat, this._gPts);
+    for (const [k, m] of Object.entries(this.P)) if (k !== 'height' + (1 - scene) && !k.startsWith('under')) add(off, m); add(off, this._gMesh.material, this._gMesh.geometry); add(off, this._cMesh.material, this._cMesh.geometry); add(off, this._vMesh.material, this._vMesh.geometry); add(scr, this.surface.material); for (const m of [this._mapMat, this._impMat, this._sprMat]) add(off, m, this._pts); add(off, this._grnMat, this._gPts);
     const t = r.getRenderTarget(); r.setRenderTarget(this.R.surf); const a = r.compileAsync(off, this._qCam); r.setRenderTarget(t); await Promise.all([a, r.compileAsync(scr, this._qCam)]);
   }
-  /** もう片方の基質のシェーダーを裏で用意し、切り替えを速くする */
-  async preload() { const s = new THREE.Scene(), m = new THREE.Mesh(this._quad.geometry, this.P['height' + (1 - this.shared.uScene.value)]); s.add(m); const r = this.renderer, t = r.getRenderTarget(); r.setRenderTarget(this.R.surf); const a = r.compileAsync(s, this._qCam); r.setRenderTarget(t); await a; }
+  /** もう片方の基質と水中のシェーダーを裏で用意し、切り替えを速くする */
+  async preload() { const s = new THREE.Scene(), m = new THREE.Mesh(this._quad.geometry, this.P['height' + (1 - this.shared.uScene.value)]); s.add(m); for (const k of ['underPos', 'underVol', 'under']) s.add(new THREE.Mesh(this._quad.geometry, this.P[k])); s.add(new THREE.Mesh(this._pts, this._bubMat)); const r = this.renderer, t = r.getRenderTarget(); r.setRenderTarget(this.R.surf); const a = r.compileAsync(s, this._qCam); r.setRenderTarget(t); await a; }
 
   // ---------------- 準備 ----------------
   _initPasses() {
@@ -87,12 +90,12 @@ export class GeoWater extends THREE.Group {
     const u = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { value: v }]));
     const pass = (fs, uni) => { const m = new THREE.RawShaderMaterial({ name: "gw" + (this._mi = (this._mi || 0) + 1), glslVersion: THREE.GLSL3, vertexShader: FULLSCREEN_VS, fragmentShader: fs, uniforms: u(uni), depthTest: false, depthWrite: false }); this._disposables.push(m); return m; };
     const S = this.shared = u({
-      tSurf: null, tFoam: null, tFlowUV: null, tFoamK: null, tMap: null, tCurve: null, tJet: null, tGround: null, tBedN: null, tBedM: null, tBedL: null, tDetail: null, tFoamTex: null, tCaustic: null, tSky: null, tSed: null, tSedN: null, tGrain: null, tFrA: null, tFrB: null,
+      tSurf: null, tFoam: null, tFlowUV: null, tFoamK: null, tMap: null, tCurve: null, tJet: null, tGround: null, tBedN: null, tBedM: null, tBedL: null, tDetail: null, tFoamTex: null, tCaustic: null, tSky: null, tSed: null, tSedN: null, tGrain: null, tVol: null, tNoise3: null, tFrA: null, tFrB: null,
       uCam: new THREE.Vector3(), uSun: new THREE.Vector3(0, 1, 0), uSunColor: new THREE.Color(), uAbsorb: new THREE.Vector3(), uScatter: new THREE.Vector3(),
       uGradeLow: new THREE.Vector3(0.050, 0.058, 0.072), uGradeHigh: new THREE.Vector3(0.982, 0.968, 0.940),
       uTime: 0, uSea: 0, uExposure: 1, uBase: -0.40, uScene: 0, uDebug: 0, uInvModel: new THREE.Matrix4(),
     });
-    const wt = waveTextures(); this.shared.tCurve.value = wt.curve; this.shared.tJet.value = wt.jet; this._disposables.push(wt.curve, wt.jet); const WT = { tCurve: wt.curve, tJet: wt.jet };
+    this.shared.tNoise3.value = foamNoise(); this._disposables.push(this.shared.tNoise3.value); const wt = waveTextures(); this.shared.tCurve.value = wt.curve; this.shared.tJet.value = wt.jet; this._disposables.push(wt.curve, wt.jet); const WT = { tCurve: wt.curve, tJet: wt.jet };
     this.P = {
       height0: pass(TS.SAND_HEIGHT_FS, { uSlope: 0.138, uShore: 0.1, uSeed: 1, uStage: 0, tHeight: null }), height1: pass(TS.ROCK_HEIGHT_FS, { uSeed: 1, uStage: 0, tHeight: null }),
       relax: pass(TS.SLOPE_LIMIT_FS, { tHeight: null, uStep: 1, uSeed: 1, uMax: 1.5 }),
@@ -104,9 +107,10 @@ export class GeoWater extends THREE.Group {
       bed: pass(SS.COPY_BED_FS, { tHeight: null, uSea: 0, uScene: 0 }),
       swe: pass(SS.SWE_FS, { tState: null, tGround: null, uDt: 0, uG: 9.81, uNu: 1e-6, uCf: 0.01, uKs: 0, uRetain: 1e-4, uEvap: 0, uEddy: 1e-4, uTime: 0, uSea: 0,
         uWave: Array.from({ length: 5 }, () => new THREE.Vector4(-100, 0, 1, 0)), uWaveB: Array.from({ length: 5 }, () => new THREE.Vector4()) }),
-      surface: pass(SS.SURFACE_FS, { tState: null, tBedN: null, tRipple: null, tFlowUV: null, tFoam: null, tMap: null, tRip: null, tSedN: null, uTime: 0, uRipple: 1, uMeniscus: 0.0016 }),
+      surface: pass(SS.SURFACE_FS, { tState: null, tBedN: null, tRipple: null, tFlowUV: null, tFoam: null, tMap: null, tRip: null, tVol: null, tSedN: null, uTime: 0, uRipple: 1, uMeniscus: 0.0016 }),
       ripple: pass(SS.RIPPLE_FS, { uTime: 0 }),
-      foam: pass(SS.FOAM_FS, { ...WT, tFrA: null, tFrB: null, tState: null, tFoam: null, tFlowUV: null, tFoamTex: null, tBedN: null, tSedB: null, uDt: 0, uTime: 0, uScene: 0 }),
+      vol: pass(SS.VOL_FS, { tVol: null, tFlowUV: null, tNoise3: this.shared.tNoise3.value, uTime: 0 }),
+      foam: pass(SS.FOAM_FS, { ...WT, tFrA: null, tFrB: null, tState: null, tFoam: null, tFlowUV: null, tFoamTex: null, tBedN: null, tSedB: null, tVol: null, tEddy: null, tNoise3: this.shared.tNoise3.value, uDt: 0, uTime: 0, uScene: 0 }),
       sed: pass(DS.SED_FS, { tSed: null, tSedB: null, tState: null, tFoam: null, tFlowUV: null, tEddy: null, tBedN: null, uDt: 0, uTime: 0, uStir: 1, uCf: 0.01, uInit: 1, uScene: 0, uWs: new THREE.Vector3(), uUc: new THREE.Vector3(), uPick: new THREE.Vector3(), uDiam: new THREE.Vector3(...SAND.d) }),
       grain: pass(DS.GRAIN_FS, { tPos: null, tVel: null, tSed: null, tSedB: null, tState: null, tSurf: null, tFoam: null, tFlowUV: null, tEddy: null, tBedN: null, uDt: 0, uTime: 0, uStir: 1, uNu: 1e-6, uFrame: 0, uScene: 0 }),
       white: pass(WS.WHITE_FS, { ...WT, tFrA: null, tFrB: null, tPos: null, tVel: null, tState: null, tSurf: null, tFoam: null, tFoamK: null, tFlowUV: null, tMap: null, tEddy: null, tBedN: null, uDt: 0, uTime: 0, uSpray: 1, uFoamGain: 1, uFoamLife: 3, uFrame: 0, uScene: 0 }),
@@ -132,8 +136,8 @@ export class GeoWater extends THREE.Group {
     this.R = {
       state: [0, 1].map(() => this._rt(n * k, n, { type: F, filter: fl })),
       ground: [0, 1].map(() => this._rt(n * k, n)),
-      foam: [0, 1].map(() => this._rt(surf * k, surf, { count: 3 })),
-      surf: this._rt(surf * k, surf),
+      foam: [0, 1].map(() => this._rt(surf * k, surf, { count: 4 })),
+      vol: this._rt(surf * k * 1.5, surf * 1.5), surf: this._rt(surf * k, surf),
       front: [0, 1].map(() => this._rt(2, n, { type: F, count: 2, filter: THREE.NearestFilter })),
       ripple: this._rt(256, 256, { wrapS: R }),
       bed: this._rt(bed * k, bed, { count: 2, mip: true, aniso: 4 }),
@@ -170,32 +174,42 @@ export class GeoWater extends THREE.Group {
     this._gU = { uMVP: { value: new THREE.Matrix4() }, uPixel: { value: 0.001 } };
     this._gMesh = new THREE.Mesh(gg, mat(RS.GBUF_VS, RS.GBUF_FS, this._gU, { side: THREE.DoubleSide })); this._gMesh.frustumCulled = false; this._gScene = new THREE.Scene(); this._gScene.add(this._gMesh); this.setWalls(this.opts.walls);
     this._gRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.FloatType, format: THREE.RGBAFormat, count: 2, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, stencilBuffer: false });
-    this._sRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }); this._wRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }); this._nRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }); this.shared.tGrain.value = this._nRT.texture; this._disposables.push(this._gRT, this._sRT, this._wRT, this._nRT);
+    this._sRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }); this._wRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }); this._nRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }); this.shared.tGrain.value = this._nRT.texture; this._vRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true }); this._disposables.push(this._gRT, this._sRT, this._wRT, this._nRT, this._vRT);
+    { const v = grid(mx >> 1, m >> 1, -1, 1, -1, 1); // 厚みのある泡: 水面を泡の厚みだけ持ち上げた殻。表面は画素ごとに探すので、網目は水面の半分でよい
+      this._vMesh = new THREE.Mesh(v, mat(VS.FOAMVOL_VS, VS.FOAMVOL_FS, { ...this._gU, uPixel: (this._vPx = { value: 0 }), uVK: (this._vK = { value: new THREE.Vector2(1, 1) }), tGPos: { value: this._gRT.textures[0] } }, { side: THREE.FrontSide })); this._vMesh.material.name = 'gwFoamVol'; this._vMesh.frustumCulled = false; this._vScene = new THREE.Scene(); this._vScene.add(this._vMesh); }
     for (const [k, fs] of [['shade', RS.SHADE_FS], ['shadeWall', RS.SHADE_WALL_FS]]) { this.P[k] = new THREE.RawShaderMaterial({ name: 'gw_' + k, glslVersion: THREE.GLSL3, vertexShader: FULLSCREEN_VS, fragmentShader: fs, uniforms: { ...this.shared, tPos: { value: this._gRT.textures[0] }, tNrm: { value: this._gRT.textures[1] }, uPixel: this._gU.uPixel }, depthTest: false, depthWrite: false }); this._disposables.push(this.P[k]); }
-    this.surface = new THREE.Mesh(this._quad.geometry, new THREE.RawShaderMaterial({ name: 'gwCompose', glslVersion: THREE.GLSL3, vertexShader: RS.COMPOSE_VS, fragmentShader: RS.COMPOSE_FS, uniforms: { tShade: { value: this._sRT.texture }, tSpr: { value: this._wRT.texture }, uExposure: this.shared.uExposure, tPos: { value: this._gRT.textures[0] }, uMVP: this._gU.uMVP, uGradeLow: this.shared.uGradeLow, uGradeHigh: this.shared.uGradeHigh }, transparent: true, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthWrite: true }));
+    this._uRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, count: 2, depthBuffer: false }); this._disposables.push(this._uRT);
+    { const U = this._gU; U.uInvMVP = { value: new THREE.Matrix4() }; U.uGRes = { value: new THREE.Vector2(4, 4) }; const mk = (name, vs, fs, u) => { const m = this.P[name] = new THREE.RawShaderMaterial({ name: 'gw_' + name, glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: u, depthTest: false, depthWrite: false }); this._disposables.push(m); }; // 水中の視点
+      mk('underPos', US.UNDER_VS, US.UNDER_POS_FS, { uInvMVP: U.uInvMVP, uGRes: U.uGRes, tSurf: this.shared.tSurf, tBedN: this.shared.tBedN, uCam: this.shared.uCam, uScene: this.shared.uScene }); mk('under', FULLSCREEN_VS, US.UNDER_FS, { ...this.shared, tPos: { value: this._gRT.textures[0] }, tUA: { value: this._uRT.textures[0] }, tUB: { value: this._uRT.textures[1] }, uInvMVP: U.uInvMVP, uGRes: U.uGRes, uPixel: U.uPixel }); mk('underVol', FULLSCREEN_VS, US.UNDER_VOL_FS, { ...this.shared, tPos: { value: this._gRT.textures[0] } }); }
+    this.surface = new THREE.Mesh(this._quad.geometry, new THREE.RawShaderMaterial({ name: 'gwCompose', glslVersion: THREE.GLSL3, vertexShader: RS.COMPOSE_VS, fragmentShader: RS.COMPOSE_FS, uniforms: { tShade: { value: this._sRT.texture }, tSpr: { value: this._wRT.texture }, tFVol: { value: this._vRT.texture }, uExposure: this.shared.uExposure, tPos: { value: this._gRT.textures[0] }, uMVP: this._gU.uMVP, uGradeLow: this.shared.uGradeLow, uGradeHigh: this.shared.uGradeHigh }, transparent: true, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthWrite: true }));
     this._disposables.push(this.surface.material); this.surface.frustumCulled = false; this.surface.onBeforeRender = (r, sc, cam) => this._render(cam); this.add(this.surface);
     // 泡と飛沫の粒(点)。最大値で重ねると気泡どうしの境目が残る
     const n = this.q.grains, pg = this._pts = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(new Uint8Array(n * n), 1)); pg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 9); this._disposables.push(pg);
     const pu = this._ptU = { tPos: { value: null }, tVel: { value: null } }; const pm = (name, vs, fs, u, eq) => { const m = new THREE.RawShaderMaterial({ name, glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...u, ...pu }, transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquation: eq }); this._disposables.push(m); return m; };
     this._mapMat = pm('gwMap', WS.MAP_VS, WS.MAP_FS, { tRaft: { value: this.R.raft.texture }, tSurf: { value: this.R.surf.texture }, uTexel: { value: this.q.map / 2 } }, THREE.MaxEquation); this._impMat = pm('gwImpact', WS.IMPACT_VS, WS.IMPACT_FS, { uTexel: { value: 256 } }, THREE.AddEquation);
     this._sprMat = pm('gwSpray', RS.SPRAY_VS, RS.SPRAY_DRAW_FS, { ...this.shared, tGPos: { value: this._gRT.textures[0] }, uMVP: this._gU.uMVP, uPixel: this._gU.uPixel, uRes: { value: new THREE.Vector2() } }, THREE.AddEquation);
+    this._bubMat = pm('gwBubble', US.BUBBLE_VS, US.BUBBLE_FS, { ...this.shared, tGPos: { value: this._gRT.textures[0] }, tUA: { value: this._uRT.textures[0] }, tUB: { value: this._uRT.textures[1] }, uMVP: this._gU.uMVP, uPixel: this._gU.uPixel }, THREE.AddEquation);
     const gn = this.q.sand, gp = this._gPts = new THREE.BufferGeometry(); gp.setAttribute('position', new THREE.BufferAttribute(new Uint8Array(gn * gn), 1)); gp.boundingSphere = pg.boundingSphere; this._disposables.push(gp); // 砂粒
     this._grnMat = pm('gwGrain', DS.GRAIN_VS, DS.GRAIN_DRAW_FS, { ...this.shared, tGPos: { value: this._gRT.textures[0] }, uMVP: this._gU.uMVP, uPixel: this._gU.uPixel }, THREE.AddEquation); this._grnMat.uniforms.tPos = { value: null }; this._grnMat.uniforms.tVel = { value: null };
     this._pMesh = new THREE.Points(pg, this._mapMat); this._pMesh.frustumCulled = false; this._pScene = new THREE.Scene(); this._pScene.add(this._pMesh);
     // 集光
     const cg = grid(Math.round(this.q.surf * 0.46), Math.round(this.q.surf * 0.46), 0, 1, -0.06, 1.06, true);
-    this._cMesh = new THREE.Mesh(cg, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: SS.CAUSTIC_VS, fragmentShader: SS.CAUSTIC_FS, uniforms: { tSurf: this.shared.tSurf, uSun: this.shared.uSun }, depthTest: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquation: THREE.AddEquation }));
+    this._cMesh = new THREE.Mesh(cg, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: SS.CAUSTIC_VS, fragmentShader: SS.CAUSTIC_FS, uniforms: { tSurf: this.shared.tSurf, uSun: this.shared.uSun, uCell: { value: new THREE.Vector2(1.5, 1.5).divideScalar(this.q.surf * 0.46) } }, depthTest: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquation: THREE.AddEquation }));
     this._cMesh.frustumCulled = false; this._cScene = new THREE.Scene(); this._cScene.add(this._cMesh); this._disposables.push(this._cMesh.material);
   }
 
   // 埋め込み先のカメラで位置→陰影の順に描く(three が合成メッシュを描く直前に呼ぶ)
   _render(camera) {
     const r = this.renderer, cur = r.getRenderTarget(); const sz = cur ? this._v2.set(cur.width, cur.height) : r.getDrawingBufferSize(this._v2); const k = Math.min(1, Math.sqrt(this.opts.maxPixels / (sz.x * sz.y))) * this.resolution;
-    const w = Math.max(2, Math.round(sz.x * k)), h = Math.max(2, Math.round(sz.y * k)); if (this._gRT.width !== w || this._gRT.height !== h) { this._gRT.setSize(w, h); this._sRT.setSize(w, h); this._wRT.setSize(w, h); this._nRT.setSize(w, h); this._nClear = false; this._sprMat.uniforms.uRes.value.set(w, h); }
-    this.setView(camera); this._gU.uMVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld); this._gU.uPixel.value = 2 / (camera.projectionMatrix.elements[5] * h);
-    this._guard(() => { r.setRenderTarget(this._gRT); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(this._gScene, this._qCam); { const c = this.shared.uCam.value, g = (v, m) => Math.max(Math.abs(v) - m, 0), d = Math.hypot(g(c.x, 1), g(c.y, 0.1), g(c.z, 1)) * this._gU.uPixel.value; this._far = d > 0.0017; if (!this._far) this._points(this._grnMat, this._nRT, true); else if (!this._nClear) { r.setRenderTarget(this._nRT); r.clear(true, false, false); } this._nClear = this._far; } // 砂粒が 1 画素よりずっと小さい遠目では省く
-      r.setRenderTarget(this._sRT); r.clear(true, false, false); this._run('shade', this._sRT, {}); if (this.opts.walls) this._run('shadeWall', this._sRT, {}); this._points(this._sprMat, this._wRT, true); });
+    const w = Math.max(2, Math.round(sz.x * k)), h = Math.max(2, Math.round(sz.y * k)); if (this._gRT.width !== w || this._gRT.height !== h) { this._gRT.setSize(w, h); this._sRT.setSize(w, h); this._wRT.setSize(w, h); this._nRT.setSize(w, h); { const a = Math.ceil(w * 0.75), b = Math.ceil(h * 0.75); this._vRT.setSize(a, b); this._vK.value.set(w / a, h / b); } this._uRT.setSize((w + 1) >> 1, (h + 1) >> 1); this._nClear = false; this._sprMat.uniforms.uRes.value.set(w, h); this._gU.uGRes.value.set(w, h); }
+    this.setView(camera); this._gU.uMVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld); this._gU.uPixel.value = 2 / (camera.projectionMatrix.elements[5] * h); this._vPx.value = 2 / (camera.projectionMatrix.elements[5] * this._vRT.height);
+    this._guard(() => { r.setRenderTarget(this._gRT); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(this._gScene, this._qCam); { const c = this.shared.uCam.value; this._sub = Math.max(Math.abs(c.x), Math.abs(c.z)) < 1 && c.y < 0.4 && c.y > this.shared.uBase.value; if (this._sub) { this._gU.uInvMVP.value.copy(this._gU.uMVP.value).invert(); this._run('underPos', this._gRT, {}); } }
+      { const c = this.shared.uCam.value, g = (v, m) => Math.max(Math.abs(v) - m, 0), d = Math.hypot(g(c.x, 1), g(c.y, 0.1), g(c.z, 1)) * this._gU.uPixel.value; this._far = d > 0.0017; if (!this._far) this._points(this._grnMat, this._nRT, true); else if (!this._nClear) { r.setRenderTarget(this._nRT); r.clear(true, false, false); } this._nClear = this._far; } // 砂粒が 1 画素よりずっと小さい遠目では省く
+      r.setRenderTarget(this._sRT); r.clear(true, false, false); this._run('shade', this._sRT, {}); if (this.opts.walls) this._run('shadeWall', this._sRT, {}); if (this._sub) { this._run('underVol', this._uRT, {}); this._run('under', this._sRT, {}); } r.setRenderTarget(this._vRT); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(this._vScene, this._qCam); this._points(this._sprMat, this._wRT, true); if (this._sub) this._points(this._bubMat, this._wRT, false); });
   }
+  /** 底の高さ[m]。水中の視点が地面にもぐらないために使う */
+  groundAt(x, z) { const R = this.R.state[0]; if (this._gz !== this.R.bed.version_) { this._gz = this.R.bed.version_; const a = new Float32Array(R.width * R.height * 4); this._guard(() => this.renderer.readRenderTargetPixels(R, 0, 0, R.width, R.height, a)); this._gh = a; }
+    const i = Math.min(R.width - 1, Math.max(0, Math.floor((x + 1.25) / 2.25 * R.width))), j = ((Math.floor((z + 1) / 2 * R.height) % R.height) + R.height) % R.height; return this._gh[(j * R.width + i) * 4 + 3]; }
   setWalls(on) { this.opts.walls = !!on; this._gMesh.geometry.setDrawRange(0, on ? Infinity : this._topCount); return this; }
 
   _run(name, target, set) {
@@ -220,7 +234,7 @@ export class GeoWater extends THREE.Group {
       this._run('height' + s, tmp, { uSeed: this.opts.seed * 100, uStage: 0, tHeight: null, ...(s ? {} : { uSlope: this.sea.slope, uShore: this.sea.shore }) });
       if (s) { let t2 = mk(); const px = bed / 2048, relax = (list, m) => { for (const st of list) { this._run('relax', t2, { tHeight: tmp.texture, uStep: Math.max(1, Math.round(st * px)), uSeed: this.opts.seed * 100, uMax: m }); [tmp, t2] = [t2, tmp]; } };
         relax([48, 24, 12, 6, 3, 2, 1], 1.35); this._run('height1', t2, { uSeed: this.opts.seed * 100, uStage: 1, tHeight: tmp.texture }); [tmp, t2] = [t2, tmp]; relax([3, 2, 1], 2.6); this.renderer.setRenderTarget(null); t2.dispose(); }
-      this._run('normal', this.R.bed, { tHeight: tmp.texture });
+      this._run('normal', this.R.bed, { tHeight: tmp.texture }); this.R.bed.version_ = (this.R.bed.version_ || 0) + 1;
       this._run('detail', this.R.detail, { uScene: s });
       for (const t of this.R.state) this._run('bed', t, { tHeight: tmp.texture, uSea: 0, uScene: s });
       this.renderer.setRenderTarget(null); tmp.dispose();
@@ -293,7 +307,7 @@ export class GeoWater extends THREE.Group {
       const st = R.state[0].texture; while (this._spawn.length && this._spawn[0].t - 0.9 <= this.time) { const w = this._spawn.shift(); this.P.front.uniforms.uW.value[w.s].set(w.t, w.d, w.p, w.w); }
       this.P.front.uniforms.uSeedW.value.set(this._waveN * 1.7, this._waveN * 2.9, 0, 0); this._run('front', R.front[1], { tFrA: R.front[0].textures[0], tFrB: R.front[0].textures[1], tState: st, uDead: 0, uRock: s, uFrame: this.frame, uDt: dt, uPlunge: this.sea.plunge, uOnset: this.sea.onset, uTime: this.time }); R.front.reverse(); const fr = { tFrA: R.front[0].textures[0], tFrB: R.front[0].textures[1] };
       this._run('ground', R.ground[1], { tState: st, tGround: R.ground[0].texture, tImpact: R.impact.texture, uDt: dt, uKs: ph.ks, uDrain: ph.drain, uDry: ph.dry, uInit: 0, uSea: 0, uScene: s }); R.ground.reverse();
-      this._run('foam', R.foam[1], { ...fr, tState: st, tFoam: R.foam[0].textures[0], tFlowUV: R.foam[0].textures[1], tFoamTex: R.foamTex.texture, tBedN: R.bed.textures[0], tSedB: R.sed[0].textures[1], uDt: dt, uTime: this.time, uScene: s }); R.foam.reverse(); const [fF, fU, fK] = R.foam[0].textures;
+      this._run('foam', R.foam[1], { ...fr, tState: st, tFoam: R.foam[0].textures[0], tFlowUV: R.foam[0].textures[1], tFoamTex: R.foamTex.texture, tBedN: R.bed.textures[0], tSedB: R.sed[0].textures[1], tVol: R.foam[0].textures[3], tEddy: R.eddy.texture, uDt: dt, uTime: this.time, uScene: s }); R.foam.reverse(); const [fF, fU, fK] = R.foam[0].textures;
       const X = this.P.sed.uniforms, nu = ph.nu * vis, stir = ph.stir * this.opts.sediment; if (this._nu !== nu || this._cf !== ph.cf) { this._nu = nu; this._cf = ph.cf; X.uWs.value.set(...SAND.d.map((d) => fallSpeed(d, nu))); X.uUc.value.set(...SAND.d.map((d) => critSpeed(d, nu, ph.cf))); X.uPick.value.set(...SAND.d.map((d, i) => SAND.p[i] * pickUp(d, nu))); } // 粘いほどゆっくり沈む
       const sd = { tState: st, tFoam: fF, tFlowUV: fU, tEddy: R.eddy.texture, tBedN: R.bed.textures[0], uDt: dt, uTime: this.time, uStir: stir, uScene: s };
       this._run('sed', R.sed[1], { ...sd, tSed: R.sed[0].textures[0], tSedB: R.sed[0].textures[1], uCf: ph.cf, uInit: 0 }); R.sed.reverse(); const [sS, sB] = R.sed[0].textures;
@@ -306,11 +320,11 @@ export class GeoWater extends THREE.Group {
   _compose() {
     const R = this.R, L = LEVELS[this.opts.level];
     this._guard(() => {
-      this._points(this._mapMat, R.map, true); this._run('ripple', R.ripple, { uTime: this.time });
-      this._run('surface', R.surf, { tState: R.state[0].texture, tBedN: R.bed.textures[0], tRipple: R.ripple.texture, tFlowUV: R.foam[0].textures[1], tFoam: R.foam[0].textures[0], tMap: R.map.texture, tRip: R.rip[0].texture, tSedN: R.sed[0].textures[2], uTime: this.time, uRipple: L.ripple });
+      this._points(this._mapMat, R.map, true); this._run('ripple', R.ripple, { uTime: this.time }); this._run('vol', R.vol, { tVol: R.foam[0].textures[3], tFlowUV: R.foam[0].textures[1], uTime: this.time });
+      this._run('surface', R.surf, { tState: R.state[0].texture, tBedN: R.bed.textures[0], tRipple: R.ripple.texture, tFlowUV: R.foam[0].textures[1], tFoam: R.foam[0].textures[0], tMap: R.map.texture, tRip: R.rip[0].texture, tVol: R.foam[0].textures[3], tSedN: R.sed[0].textures[2], uTime: this.time, uRipple: L.ripple });
       const r = this.renderer; r.setRenderTarget(R.caustic); r.setClearColor(0x000000, 0); r.clear(true, false, false); r.render(this._cScene, this._qCam);
     });
-    const S = this.shared; S.tFrA.value = R.front[0].textures[0]; S.tFrB.value = R.front[0].textures[1]; S.tFoam.value = R.foam[0].textures[0]; S.tFlowUV.value = R.foam[0].textures[1]; S.tFoamK.value = R.foam[0].textures[2]; S.tSed.value = R.sed[0].textures[0]; S.tSedN.value = R.sed[0].textures[2]; S.tGround.value = R.ground[0].texture; S.uTime.value = this.time; S.uExposure.value = this.opts.exposure;
+    const S = this.shared; S.tFrA.value = R.front[0].textures[0]; S.tFrB.value = R.front[0].textures[1]; S.tFoam.value = R.foam[0].textures[0]; S.tFlowUV.value = R.foam[0].textures[1]; S.tFoamK.value = R.foam[0].textures[2]; S.tVol.value = R.vol.texture; S.tSed.value = R.sed[0].textures[0]; S.tSedN.value = R.sed[0].textures[2]; S.tGround.value = R.ground[0].texture; S.uTime.value = this.time; S.uExposure.value = this.opts.exposure;
   }
 
   /** dt 秒進めて描画用テクスチャを更新する */

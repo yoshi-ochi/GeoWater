@@ -61,3 +61,14 @@ CG と分かったもの(Breaking of a wave reaching the beach.ogv)は基準か�
 - Jensen, Legakis & Dorsey (1999) Rendering of Wet Materials. https://doi.org/10.2312/EGWR/EGWR99/273-282
 - Nolet et al. (2014) Measuring and Modeling the Effect of Surface Moisture on the Spectral Reflectance of Coastal Beach Sand. https://doi.org/10.1371/journal.pone.0112151
 - Battjes (1974) Surf similarity. https://doi.org/10.9753/icce.v14.26 (砕け方が1つの相似パラメータで決まることを要旨で確認。崩れ波 0.5 未満、巻き波 0.5〜3.3 という境界値は Gemini の回答で、原典の本文では未確認)
+
+## 泡の体積と水中の見え方(2026-12-28)
+
+| 項目 | 値 | 確認 |
+|---|---|---|
+| 白波の実効反射率 | 可視域で約 22% | Gemini の調査後、要旨で確認。Koepke (1984) https://doi.org/10.1364/AO.23.001816 |
+| 水中から見た臨界角 | 約 48.3°。それより外は全反射 | Gemini の調査後、本文で確認。https://www.oceanopticsbook.info/view/surfaces/level-2/fresnel-equations-for-polarization |
+| 気泡の大きさの境目 | 半径約 1 mm | Gemini の回答のみ、出典のページを開けず未確認 |
+| 段波の先端のうねり | 沿岸方向に約 0.2 m | Gemini の回答のみ、出典のページを開けず未確認 |
+
+見え方は Wikimedia Commons の写真2枚を画面で見て比べた。素材には使っていない: 「Undersea bubble clouds」(気泡の雲の下面はこぶ状で青緑、水ぎわは暗い帯)、「Bubbles on seawater (Unsplash mxPgL7cG QQ)」(泡の裏は1粒ずつ逆光で光る)。
