@@ -1,18 +1,16 @@
-import { COMMON } from './common.js';
+import { COMMON, NOISE } from './common.js';
 
-// 引き波に残るレース状の泡。厚い泡が薄くなると、穴が開いて広がり、壁が細って切れる。
-// 網目は水と同じ速さで長く運ぶ(泡の層の 0.9 秒より長い 2 相)。量は最後に厚かった泡から減っていく。
-const CYC3 = '\n#define CYC3 2.2\n';
-
-export const LACE_SIM_FS = COMMON + CYC3 + /* glsl */`
-in vec2 vUv; layout(location=0) out vec4 outD; layout(location=1) out vec4 outA;
-uniform sampler2D tLaceD, tLaceA, tFoamK, tVol, tState, tBedN, tFoam; uniform float uDt, uTime; uniform int uScene;
+// 引き波のあとに残るレース状の泡。網の切れ端(直径 20〜34cm)を1枚ずつ水の流れに乗せて動かし、量に応じて穴を広げ、壁を細らせる。
+// 寿命も模様も1枚ごとに違い、重なりの薄い所にだけ足すので、面全体の模様が同時に張り替わることはない。
+// 1) LACE_SIM_FS: 泡の量と水中の空気を流れで運ぶ 2) PATCH_SIM_FS: 切れ端を動かす 3) PATCH_VS + PATCH_DENS_FS: 重なり具合を測る
+// 4) PATCH_PICK_FS: 粗い格子で、場所ごとに上位3枚を選ぶ 5) LACE_MAP_FS: 上位2枚の網だけを泡の地図へ描く(3枚目との差で重みを付けるので、入れ替わっても継ぎ目が出ない)
+export const LACE_SIM_FS = COMMON + /* glsl */`
+in vec2 vUv; out vec4 outA;
+uniform sampler2D tLaceA, tFoamK, tVol, tState, tBedN, tFoam; uniform float uDt, uTime; uniform int uScene;
 void main() {
-  vec2 us = texture(tFoamK, vUv).zw, back = vUv - uDt * us / DOM_SIZE; vec4 D = texture(tLaceD, back) + us.xyxy * uDt; float h = texture(tState, vUv).x;
-  if (fract(uTime / CYC3) < fract((uTime - uDt) / CYC3)) D.xy = vec2(0.0); if (fract(uTime / CYC3 + 0.5) < fract((uTime - uDt) / CYC3 + 0.5)) D.zw = vec2(0.0);
+  vec2 us = texture(tFoamK, vUv).zw, back = vUv - uDt * us / DOM_SIZE; float h = texture(tState, vUv).x;
   float dry = 1.0 - smoothstep(1.5e-4, 1.5e-3, h), st = uScene == 1 ? smoothstep(0.6, 1.4, length(textureLod(tBedN, vUv, 3.0).xy)) * smoothstep(0.05, 0.02, h) : 0.0;
-  float A = texture(tLaceA, back).x; A = max(A * exp(-uDt * (0.55 + 0.9 * dry + 5.0 * st)) - 0.050 * uDt, 0.0); A = max(A, 0.62 * smoothstep(0.0015, 0.0080, texture(tVol, vUv).x));
-  outD = clamp(D, -4.0, 4.0); 
+  float A = texture(tLaceA, back).x; A = max(A * exp(-uDt * (0.21 + 0.40 * dry + 5.0 * st)) - 0.014 * uDt, 0.0); A = max(A, 0.62 * smoothstep(0.0015, 0.0080, texture(tVol, vUv).x));
   // 水中に取り込まれた空気: 表面の泡ではなく、表面の泡や波の前面と同じ速さで運ぶ。大きい泡は1秒ほどで浮き、細かい泡は何秒も漂って次の波に重なる
   vec4 s = texture(tState, vUv), F = texture(tFoam, vUv); vec2 bw = back; vec3 B = texture(tLaceA, bw).yzw;
   B.xy *= clamp(h / max(texture(tState, bw).x, 1e-3), 0.9, 1.10); float in_ = F.y * F.y * smoothstep(0.004, 0.022, h), room = smoothstep(0.0, uScene == 0 ? 0.036 : 0.055, h);
@@ -21,25 +19,46 @@ void main() {
   outA = vec4(A, clamp(B, 0.0, 6.0));
 }`;
 
+// P = (x, z, 向き, 残り 1→0), V = (乱数, 半径, 経過[秒], 現れるのにかける時間[秒])
+export const PATCH_SIM_FS = COMMON + NOISE + /* glsl */`
+layout(location=0) out vec4 outP; layout(location=1) out vec4 outV; uniform sampler2D tPos, tVel, tLaceA, tFoamK, tVol, tDens; uniform float uDt; uniform int uFrame;
+vec2 U(vec2 p) { return textureLod(tFoamK, toUV(p), 0.0).zw; }
+void main() {
+  ivec2 c = ivec2(gl_FragCoord.xy); vec4 P = texelFetch(tPos, c, 0), V = texelFetch(tVel, c, 0); vec3 r = hash3(c + ivec2(uFrame * 7, 5), uFrame + 31), r2 = hash3(c + ivec2(3, uFrame * 5), uFrame + 57);
+  if (P.w > 0.0) {
+    vec2 p = P.xy; float R = V.y * 0.5, A = textureLod(tLaceA, toUV(p), 0.0).x, d = textureLod(tDens, toUV(p), 0.0).x; vec2 a = U(p + vec2(R, 0.0)), b = U(p - vec2(R, 0.0)), e = U(p + vec2(0.0, R)), g = U(p - vec2(0.0, R));
+    P.xy += (0.5 * U(p) + 0.125 * (a + b + e + g)) * uDt; P.z += clamp(((a.y - b.y) - (e.x - g.x)) / (4.0 * R), -2.0, 2.0) * uDt; V.z += uDt;
+    P.w -= uDt * (1.0 / mix(6.0, 14.0, V.x) + 0.15 * smoothstep(2.0, 4.0, d) + 1.2 * smoothstep(0.06, 0.02, A)); // 重なりすぎた所と、泡の消えた所では早く退く
+    if (abs(P.x) > 1.4) P.w = 0.0; P.y = mod(P.y + 1.0, 2.0) - 1.0;
+  } else if (r.z < uDt * 4.0) {
+    float S = 0.0; vec2 uv = r.xy; for (int i = 0; i < 6 + uZero; i++) { vec2 v = fract(r.xy + vec2(0.7549, 0.5698) * float(i)); float q = textureLod(tLaceA, v, 0.0).x * smoothstep(1.20, 0.40, textureLod(tDens, v, 0.0).x); if (q > S) { S = q; uv = v; } }
+    if (S > 0.06) { P = vec4(toWorld(uv), r2.x * 6.283, 1.0); V = vec4(r2.y, mix(0.10, 0.17, r2.z), 0.0, mix(1.5, 0.25, smoothstep(0.002, 0.006, textureLod(tVol, uv, 0.0).x))); } // 厚い泡の下では早く、開けた所ではゆっくり現れる
+  }
+  outP = P; outV = V;
+}`;
+export const PATCH_VS = COMMON + /* glsl */`uniform sampler2D tPos, tVel; out vec2 vQ; flat out vec4 vI;
+void main() {
+  int n = textureSize(tPos, 0).x, k = gl_VertexID / 6, m = k % (n * n), j = gl_VertexID % 6; ivec2 c = ivec2(m % n, m / n); vec4 P = texelFetch(tPos, c, 0), V = texelFetch(tVel, c, 0); vQ = vec2(j == 1 || j == 2 || j == 4 ? 1.0 : -1.0, j == 2 || j == 4 || j == 5 ? 1.0 : -1.0); vI = vec4(0.0);
+  if (k >= n * n) { if (abs(P.y) + V.y > 1.0) P.y -= 2.0 * sign(P.y); else P.w = 0.0; } // 沿岸方向の端をまたぐ切れ端は、反対側にも描く
+  if (P.w <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } vI = vec4(smoothstep(0.0, V.w, V.z) * smoothstep(0.0, 0.35, P.w), float(k + 1), 0.25 + 0.75 * fract(V.x * 37.7), 0.0); gl_Position = vec4(toUV(P.xy + vQ * V.y) * 2.0 - 1.0, 0.0, 1.0);
+}`;
+export const PATCH_DENS_FS = COMMON + /* glsl */`in vec2 vQ; flat in vec4 vI; out vec4 outColor; void main() { float d = dot(vQ, vQ); if (d > 1.0) discard; outColor = vec4(smoothstep(1.0, 0.25, d) * smoothstep(0.0, 0.5, vI.x)); }`;
+// 占める強さ = (現れ具合 - 中心からの距離) × 1枚ごとに決まった優先度。優先度の差があるので、動いても上下が入れ替わりにくい。uK 枚目を選ぶときは、それより上位の切れ端を除く
+export const PATCH_PICK_FS = COMMON + /* glsl */`in vec2 vQ; flat in vec4 vI; out vec4 outColor; uniform sampler2D tP0, tP1; uniform int uK;
+void main() { float s = (vI.x - length(vQ)) * vI.z; if (s <= 0.0) discard; ivec2 c = ivec2(gl_FragCoord.xy); if (uK > 0 && abs(texelFetch(tP0, c, 0).x - vI.y) < 0.5) discard; if (uK > 1 && abs(texelFetch(tP1, c, 0).x - vI.y) < 0.5) discard; gl_FragDepth = 1.0 - s; outColor = vec4(vI.y, s, 0.0, 1.0); }`;
 // 網目。t = 泡の量(1 = 一面の泡, 0 = なし)。大きな穴の壁の中に、小さな穴が開く
-export const LACE_FN = CYC3 + /* glsl */`
-uniform sampler2D tLaceD, tLaceA, tFoamTex;
+export const LACE_MAP_FS = COMMON + /* glsl */`in vec2 vUv; out vec4 outColor; uniform sampler2D tPos, tVel, tP0, tP1, tP2, tLaceA, tFoamTex, tVol;
 vec2 laceNet(vec2 q, float t, float lod) {
   vec4 a = textureLod(tFoamTex, q * 1.15, lod), b = textureLod(tFoamTex, q.yx * 2.5 + 0.37, lod + 1.1); float tb = mix(0.02, 0.98, t), ts = mix(0.05, 0.95, t * t * 0.7 + 0.3 * t), tf = mix(0.30, 1.05, t);
   float bub = textureLod(tFoamTex, q * 3.3, max(lod, 0.6)).z, c = smoothstep(tb + 0.07, tb - 0.05, a.x) * (1.0 - smoothstep(ts, ts + 0.14, b.x)) * (1.0 - 0.75 * smoothstep(tf, tf + 0.2, b.y)); // bub = 壁を作る細かな気泡
   c = smoothstep(0.30, 0.62, c + 0.32 * (bub - 0.42)) * step(0.02, c); return vec2(c, c * (0.18 + 0.62 * bub));
 }
-vec2 lace(vec2 uv, vec2 p, float lod) {
-  float A = textureLod(tLaceA, uv, 0.0).x; if (A < 0.015) return vec2(0.0); vec4 D = textureLod(tLaceD, uv, 0.0);
-  float k = abs(2.0 * fract(uTime / CYC3) - 1.0); vec2 e = 1.0 / vec2(textureSize(tLaceD, 0)); vec4 dx = (textureLod(tLaceD, uv + vec2(e.x, 0.0), 0.0) - textureLod(tLaceD, uv - vec2(e.x, 0.0), 0.0)) / (2.0 * e.x * DOM_SIZE.x), dy = (textureLod(tLaceD, uv + vec2(0.0, e.y), 0.0) - textureLod(tLaceD, uv - vec2(0.0, e.y), 0.0)) / (2.0 * e.y * DOM_SIZE.y);
-  vec2 g = vec2(length(vec4(dx.xy, dy.xy)), length(vec4(dx.zw, dy.zw))), w = smoothstep(vec2(0.10), vec2(0.62), vec2(1.0 - k, k)) * smoothstep(vec2(1.35), vec2(0.60), g); // 引き伸ばされすぎた網は切れて消える
-  float n = floor(uTime / CYC3), m = floor(uTime / CYC3 + 0.5); vec2 r = vec2(0.0); if (w.x > 0.01) r = laceNet(p - D.xy + 0.173 * mod(n, 11.0), A * w.x, lod); if (w.y > 0.01) r = max(r, laceNet((p - D.zw) * vec2(1.0, -1.0) + 0.291 * mod(m, 11.0), A * w.y, lod)); return r;
-}`;
-
-// 泡の地図の下地として描く。この上に気泡の粒が最大値で重なる
-export const LACE_MAP_FS = COMMON + /* glsl */`
-in vec2 vUv; out vec4 outColor; uniform float uTime; uniform sampler2D tVol;` + LACE_FN + /* glsl */`
+vec4 patchAt(sampler2D t) { // (模様の座標, 縁までの近さ, 占める強さ)
+  int n = textureSize(tPos, 0).x, k = int(texelFetch(t, ivec2(vUv * vec2(textureSize(t, 0))), 0).x + 0.5) - 1; if (k < 0) return vec4(0.0); int m = k % (n * n); ivec2 c = ivec2(m % n, m / n); vec4 P = texelFetch(tPos, c, 0), V = texelFetch(tVel, c, 0); if (k >= n * n) P.y -= 2.0 * sign(P.y);
+  vec2 d = toWorld(vUv) - P.xy; float s = sin(P.z), g = cos(P.z); float w = smoothstep(0.0, V.w, V.z) * smoothstep(0.0, 0.35, P.w) - length(d) / V.y; return vec4(mat2(g, -s, s, g) * d + vec2(fract(V.x * 57.3), fract(V.x * 91.7)) * 5.0, w, w * (0.25 + 0.75 * fract(V.x * 37.7)));
+}
 void main() {
-  vec2 l = lace(vUv, toWorld(vUv), 0.7); float c = l.x; if (c < 0.01) { outColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
-  outColor = vec4(l.y, c, c * 0.5 * texture(tVol, vUv).y, 1.0);
+  outColor = vec4(0.0, 0.0, 0.0, 1.0); float A = textureLod(tLaceA, vUv, 0.0).x; if (A < 0.03) return; vec2 vo = textureLod(tVol, vUv, 0.0).xy; if (vo.x > 0.016) { outColor = vec4(0.62, 1.0, 0.5 * vo.y, 1.0); return; } /* 厚い泡の殻に隠れる所は網を計算しない */ vec4 a = patchAt(tP0); if (a.z <= 0.0) return; vec4 b = patchAt(tP1); float s3 = textureLod(tP2, vUv, 0.0).y, n = 0.42 * (textureLod(tFoamTex, toWorld(vUv) * 0.9, 4.5).w - 0.5);
+  vec2 t = A * smoothstep(vec2(0.0), vec2(0.34), vec2(a.z, b.z) - n) * smoothstep(vec2(0.0), vec2(0.035), vec2(a.w, b.w) - s3) * smoothstep(vec2(0.0), vec2(0.05), vec2(a.z, b.z)), g = smoothstep(vec2(0.02), vec2(0.09), t), l = vec2(0.0); // 縁は濃さを下げて消すのでなく、壁を細らせてちぎる
+  if (g.x > 0.0) l = laceNet(a.xy, t.x, 0.7) * g.x; if (g.y > 0.0) l = max(l, laceNet(b.xy, t.y, 0.7) * g.y); if (l.x < 0.01) return; outColor = vec4(l.y, l.x, l.x * 0.5 * vo.y, 1.0);
 }`;

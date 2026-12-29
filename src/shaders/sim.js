@@ -1,6 +1,5 @@
 import { COMMON, NOISE, JUMP_FN } from './common.js';
 import { BREAKER_FN } from './breaker.js';
-import { LACE_FN } from './lace.js';
 
 // ---- 浅水方程式(HLL + 静水圧再構成 + MUSCL)。state = (h, hu, hw, b) ----
 export const SWE_FS = COMMON + /* glsl */`
@@ -292,13 +291,13 @@ export const CAUSTIC_FS = COMMON + /* glsl */`in float vI; out vec4 outColor; vo
 
 
 // 泡の層を滑らかに拡大し(3次のB-スプライン)、流れに乗る中くらい・小さい塊を足す。x = 厚み, y = 新しさ, z = 塊の盛り上がり(0〜1), w = 細かな塊だけ
-export const VOL_FS = COMMON + /* glsl */`uniform float uTime;` + LACE_FN + /* glsl */`
-in vec2 vUv; out vec4 outColor; uniform sampler2D tVol, tFlowUV, tFoamK; uniform highp sampler3D tNoise3;
+export const VOL_FS = COMMON + /* glsl */`uniform float uTime;
+in vec2 vUv; out vec4 outColor; uniform sampler2D tMap, tVol, tFlowUV, tFoamK; uniform highp sampler3D tNoise3;
 vec4 cubic(vec2 uv) { vec2 sz = vec2(textureSize(tVol, 0)), p = uv * sz - 0.5, f = fract(p); p -= f; vec2 f2 = f * f, f3 = f2 * f, w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w3 = f3 / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w2 = 1.0 - w0 - w1 - w3, g0 = w0 + w1, g1 = w2 + w3, h0 = (p - 0.5 + w1 / g0) / sz, h1 = (p + 1.5 + w3 / g1) / sz;
   return g0.y * (g0.x * texture(tVol, h0) + g1.x * texture(tVol, vec2(h1.x, h0.y))) + g1.y * (g0.x * texture(tVol, vec2(h0.x, h1.y)) + g1.x * texture(tVol, h1)); }
 vec2 lumps(vec2 q, float o, float e) { q += 0.016 * (vec2(textureLod(tNoise3, vec3(q * 2.1, o), 1.0).r, textureLod(tNoise3, vec3(q.yx * 2.1, o + 0.5), 1.0).r) - 0.5); float t = uTime * 0.06 + e; return vec2(textureLod(tNoise3, vec3(q * 7.3, t + o), 0.5).r, textureLod(tNoise3, vec3(q.yx * 16.0, t * 1.7 + o), 0.5).r); }
 void main() {
   vec4 W = cubic(vUv); if (W.x < 3e-4) { outColor = vec4(W.xy, 0.5, 0.5); return; }
-  vec2 p = toWorld(vUv); float hole = smoothstep(0.0075, 0.0025, W.x) * smoothstep(0.75, 0.35, W.y); if (hole > 0.01) W.x *= mix(1.0, lace(vUv, p, 1.0).x, hole); /* 古く薄い層から穴が開く */ vec4 fu = texture(tFlowUV, vUv); float k = smoothstep(0.0, 1.0, abs(2.0 * fract(uTime / CYC) - 1.0)); vec2 ev = (cycSeed(uTime) + 0.20 * cycAge(uTime)) * smoothstep(0.15, 0.8, W.y); /* 新しい泡ほど、張り替えのたびに別の塊へ替わる */ vec2 l = mix(lumps(p - fu.xy, 0.0, ev.x), lumps(p - fu.zw, 0.37, ev.y), k); { vec4 gx = dFdx(fu), gy = dFdy(fu); vec2 c = fwidth(p); float g = mix(length(vec4(gx.xy / c.x, gy.xy / c.y)), length(vec4(gx.zw / c.x, gy.zw / c.y)), k), a = smoothstep(0.40, 1.1, g); if (a > 0.0) { vec2 us = texture(tFoamK, vUv).zw, d; vec4 c2 = cyc2(uTime); d = c2.xy; float kc = abs(d.x) / (0.5 * CYC2); vec2 lc = mix(lumps(p - us * d.x, 0.71, 9.0 * c2.z), lumps(p - us * d.y, 0.23, 9.0 * c2.w), kc); l = mix(l, (lc - 0.52) / sqrt(kc * kc + (1.0 - kc) * (1.0 - kc)) + 0.52, a); } } /* 流れに強く引き伸ばされた所は、伸びていない模様へ替える */ l = (l - 0.52) / sqrt(k * k + (1.0 - k) * (1.0 - k)) + 0.52;
+  vec2 p = toWorld(vUv); float hole = smoothstep(0.0075, 0.0025, W.x) * smoothstep(0.75, 0.35, W.y); if (hole > 0.01) W.x *= mix(1.0, textureLod(tMap, vUv, 1.0).g, hole); /* 古く薄い層から穴が開く */ vec4 fu = texture(tFlowUV, vUv); float k = smoothstep(0.0, 1.0, abs(2.0 * fract(uTime / CYC) - 1.0)); vec2 ev = (cycSeed(uTime) + 0.20 * cycAge(uTime)) * smoothstep(0.15, 0.8, W.y); /* 新しい泡ほど、張り替えのたびに別の塊へ替わる */ vec2 l = mix(lumps(p - fu.xy, 0.0, ev.x), lumps(p - fu.zw, 0.37, ev.y), k); { vec4 gx = dFdx(fu), gy = dFdy(fu); vec2 c = fwidth(p); float g = mix(length(vec4(gx.xy / c.x, gy.xy / c.y)), length(vec4(gx.zw / c.x, gy.zw / c.y)), k), a = smoothstep(0.40, 1.1, g); if (a > 0.0) { vec2 us = texture(tFoamK, vUv).zw, d; vec4 c2 = cyc2(uTime); d = c2.xy; float kc = abs(d.x) / (0.5 * CYC2); vec2 lc = mix(lumps(p - us * d.x, 0.71, 9.0 * c2.z), lumps(p - us * d.y, 0.23, 9.0 * c2.w), kc); l = mix(l, (lc - 0.52) / sqrt(kc * kc + (1.0 - kc) * (1.0 - kc)) + 0.52, a); } } /* 流れに強く引き伸ばされた所は、伸びていない模様へ替える */ l = (l - 0.52) / sqrt(k * k + (1.0 - k) * (1.0 - k)) + 0.52;
   float ms = smoothstep(0.30, 0.75, W.w), big = smoothstep(0.006, 0.026, W.x); outColor = vec4(W.xy, sat(0.52 + (W.z - 0.52) * mix(0.75, 1.15, big) + (l.x - 0.52) * mix(0.60, 0.42, big) + (l.y - 0.52) * mix(0.17, 0.42, ms)), l.y);
 }`;
