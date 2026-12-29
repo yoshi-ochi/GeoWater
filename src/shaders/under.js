@@ -68,7 +68,7 @@ void main() {
     float dB = airAt(A, dz, h) * smoothstep(c0, c0 + 0.45, 0.62 * nz + 0.38 * nf); // 砕けた所から沈み込む気泡の雲
     float od = textureLod(tSedN, uv, 0.0).w, us = textureLod(tSed, uv, 0.0).w, r = min(0.13 / (0.4 * us + 1e-3), 12.0), dS = 0.32 * min(od, 5.0) / h * r * exp(-r * sat(1.0 - dz / h)) / (1.0 - exp(-r)) * (0.35 + 1.25 * nz);
     float ca = causticAt(q), sh = 1.0 - 0.7 * smoothstep(0.002, 0.018, textureLod(tVol, uvx(q.xz - rs.xz * (dz / -rs.y)), 0.0).x); vec3 lit = irradiance(vec3(0.0, 1.0, 0.0)) * exp(-uAbsorb * dz * 1.3) + uSunColor * uSun.y * exp(-uAbsorb * dz * 1.2) * sh * mix(1.0, ca, smoothstep(0.0, 0.10, dz) * 0.85) * (0.32 + 1.5 * fw);
-    float b0 = 0.55 + 0.75 * cl; vec3 ex = uAbsorb + b0 + dB + dS; vec3 sc = lit * (b0 * deep * 1.45 + dB * vec3(0.62, 0.70, 0.69) + dS * siltC * 0.80); vec3 a = exp(-ex * ds); acc += Tr * sc / ex * (1.0 - a); Tr *= a;
+    float b0 = 0.55 + 0.75 * cl; vec3 ex = uAbsorb + b0 + dB + dS; vec3 sc = lit * (b0 * deep * 1.45 + dB * AIR_TINT * 1.05 + dS * siltC * 0.80); vec3 a = exp(-ex * ds); acc += Tr * sc / ex * (1.0 - a); Tr *= a;
   }
   outA = vec4(acc, L); outB = vec4(Tr, 1.0);
 }`;

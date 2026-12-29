@@ -17,6 +17,9 @@ vec2 cycSeed(float t) { vec2 n = floor(t / CYC + vec2(0.0, 0.5)); return fract(n
 #define CYC2 0.42
 vec4 cyc2(float t) { vec2 g = t / CYC2 + vec2(0.0, 0.5); return vec4((fract(g) - 0.5) * CYC2, fract(sin(floor(g) * vec2(12.99, 78.23) + 1.7) * 437.58)); }
 vec2 cycAge(float t) { return fract(t / CYC + vec2(0.0, 0.5)) * CYC; }
+// 水中の気泡: TINT = 気泡に散らされて水と砂を通ってきた光の色, WHITE = 気泡そのもの
+#define AIR_TINT (uScene == 0 ? vec3(0.560, 0.462, 0.318) : vec3(0.330, 0.455, 0.420))
+#define AIR_WHITE (uScene == 0 ? vec3(0.90, 0.885, 0.835) : vec3(0.76, 0.83, 0.815))
 float sat(float x) { return clamp(x, 0.0, 1.0); }
 float sq(float x) { return x * x; }
 `;
@@ -27,8 +30,9 @@ export const JUMP_FN = /* glsl */`
 float etaS(vec4 s) { return s.x + s.w; }
 vec4 jumpAt(vec2 uv) {
   vec2 e = 1.0 / vec2(textureSize(tState, 0)); const float R = 7.5; vec2 g = vec2(etaS(textureLod(tState, uv - vec2(R * e.x, 0.0), 0.0)) - etaS(textureLod(tState, uv + vec2(R * e.x, 0.0), 0.0)), etaS(textureLod(tState, uv - vec2(0.0, R * e.y), 0.0)) - etaS(textureLod(tState, uv + vec2(0.0, R * e.y), 0.0))); float J = length(g); if (J < 0.014) return vec4(0.0);
-  vec2 n = g / J; vec4 a = textureLod(tState, uv - n * R * e, 0.0), s = a, z = a; float pv = etaS(a), md = 0.0, at_ = 0.0; for (int i = -4; i <= 5; i++) { float r = float(i) * 1.5; s = textureLod(tState, uv + n * r * e, 0.0); float v = etaS(s), d = pv - v; if (d > md) { md = d; at_ = r - 0.75; } pv = v; }
-  J = etaS(a) - etaS(s); float k = smoothstep(0.009, 0.022, md) * smoothstep(7.2, 3.6, abs(at_)) * smoothstep(0.012, 0.028, J) * smoothstep(0.008, 0.02, a.x); if (k <= 0.0) return vec4(0.0);
+  vec2 n = g / J; vec4 a = textureLod(tState, uv - n * R * e, 0.0), s = a, z = a; float pv = etaS(a), pw = pv, md = 0.0, at_ = 0.0, ws = 1e-9; for (int i = -4; i <= 5; i++) { float r = float(i) * 1.5; s = textureLod(tState, uv + n * r * e, 0.0); float v = etaS(s), d = max(pv - v, 0.0), w = d * d; md = max(md, pw - v); at_ += w * (r - 0.75); ws += w; pw = pv; pv = v; } at_ /= ws; // 落差は 3 マス分、位置は重心で見る。1 マスだけ見ると、崖が格子をまたぐたびに判定が明滅し、波が折れて見える
+ 
+  J = etaS(a) - etaS(s); float k = smoothstep(0.009, 0.022, md) * smoothstep(0.34, 0.60, md / max(J, 1e-3)) * smoothstep(7.2, 3.0, abs(at_)) * smoothstep(0.012, 0.028, J) * smoothstep(0.008, 0.02, a.x); if (k <= 0.0) return vec4(0.0);
   float c = (dot(a.yz, n) - dot(s.yz, n)) / max(a.x - s.x, 0.012); return vec4(clamp(c, -1.2, 2.4) * n, k, J);
 }
 `;

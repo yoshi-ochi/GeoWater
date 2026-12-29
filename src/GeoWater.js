@@ -30,9 +30,9 @@ export const BREAKERS = { spilling: { xi: 0.45, label: '崩れ波' }, plunging: 
 const BASE_SLOPE = 0.138, ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 export const QUALITY = {
-  low: { n: 192, sub: 13, surf: 384, bed: 1024, mesh: 224, caustic: 384, grains: 224, map: 1024, sed: 256, sand: 144, air: 112 },
-  medium: { n: 256, sub: 17, surf: 512, bed: 2048, mesh: 320, caustic: 512, grains: 320, map: 1280, sed: 384, sand: 224, air: 176 },
-  high: { n: 320, sub: 21, surf: 768, bed: 2048, mesh: 448, caustic: 768, grains: 512, map: 2048, sed: 512, sand: 352, air: 272 },
+  low: { n: 192, sub: 13, surf: 384, bed: 1024, mesh: 224, caustic: 384, grains: 224, map: 1024, sed: 256, sand: 144, air: 136 },
+  medium: { n: 256, sub: 17, surf: 512, bed: 2048, mesh: 320, caustic: 512, grains: 320, map: 1280, sed: 384, sand: 224, air: 224 },
+  high: { n: 320, sub: 21, surf: 768, bed: 2048, mesh: 448, caustic: 768, grains: 512, map: 2048, sed: 512, sand: 352, air: 336 },
 };
 
 const PHYS = {
@@ -113,7 +113,7 @@ export class GeoWater extends THREE.Group {
         uWave: Array.from({ length: 5 }, () => new THREE.Vector4(-100, 0, 1, 0)), uWaveB: Array.from({ length: 5 }, () => new THREE.Vector4()) }),
       surface: pass(SS.SURFACE_FS, { tState: null, tBedN: null, tRipple: null, tFlowUV: null, tFoam: null, tMap: null, tRip: null, tVol: null, tSedN: null, uTime: 0, uRipple: 1, uMeniscus: 0.0016 }),
       ripple: pass(SS.RIPPLE_FS, { uTime: 0 }),
-      laceSim: pass(LS.LACE_SIM_FS, { tLaceD: null, tLaceA: null, tFoamK: null, tVol: null, tState: null, tBedN: null, tFoam: null, uDt: 0, uTime: 0, uScene: 0 }), airSim: pass(AS.AIR_SIM_FS, { tPos: null, tVel: null, tState: null, tSurf: null, tFoam: null, tFlowUV: null, tEddy: null, uDt: 0, uTime: 0, uFrame: 0 }), lace: pass(LS.LACE_MAP_FS, { tLaceD: null, tLaceA: null, tFoamTex: null, tVol: null, uTime: 0 }),
+      laceSim: pass(LS.LACE_SIM_FS, { tLaceD: null, tLaceA: null, tFoamK: null, tVol: null, tState: null, tBedN: null, tFoam: null, uDt: 0, uTime: 0, uScene: 0 }), airSim: pass(AS.AIR_SIM_FS, { tPos: null, tVel: null, tSurf: null, tFoam: null, tFoamK: null, tFlowUV: null, tEddy: null, uDt: 0, uTime: 0, uFrame: 0 }), lace: pass(LS.LACE_MAP_FS, { tLaceD: null, tLaceA: null, tFoamTex: null, tVol: null, uTime: 0 }),
       vol: pass(SS.VOL_FS, { tLaceD: null, tLaceA: null, tFoamTex: null, tFoamK: null, tVol: null, tFlowUV: null, tNoise3: this.shared.tNoise3.value, uTime: 0 }),
       foam: pass(SS.FOAM_FS, { ...WT, tFrA: null, tFrB: null, tState: null, tFoam: null, tFlowUV: null, tFoamTex: null, tBedN: null, tSedB: null, tVol: null, tEddy: null, tNoise3: this.shared.tNoise3.value, uDt: 0, uTime: 0, uScene: 0 }),
       bedUp: pass(DS.BED_UP_FS, { tState: null, tBed0: null, tSedB: null }),
@@ -338,7 +338,7 @@ export class GeoWater extends THREE.Group {
       this._run('ground', R.ground[1], { tState: st, tGround: R.ground[0].texture, tImpact: R.impact.texture, uDt: dt, uKs: ph.ks, uDrain: ph.drain, uDry: ph.dry, uInit: 0, uSea: 0, uScene: s }); R.ground.reverse();
       this._run('foam', R.foam[1], { ...fr, tState: st, tFoam: R.foam[0].textures[0], tFlowUV: R.foam[0].textures[1], tFoamTex: R.foamTex.texture, tBedN: R.bed.textures[0], tSedB: R.sed[0].textures[1], tVol: R.foam[0].textures[3], tEddy: R.eddy.texture, uDt: dt, uTime: this.time, uScene: s }); R.foam.reverse(); const [fF, fU, fK] = R.foam[0].textures;
       this._run('laceSim', R.lace[1], { tLaceD: R.lace[0].textures[0], tLaceA: R.lace[0].textures[1], tFoamK: fK, tVol: R.foam[0].textures[3], tState: st, tBedN: R.bed.textures[0], tFoam: fF, uDt: dt, uTime: this.time, uScene: s }); R.lace.reverse();
-      this._run('airSim', R.air[1], { tPos: R.air[0].textures[0], tVel: R.air[0].textures[1], tState: st, tSurf: R.surf.texture, tFoam: fF, tFlowUV: fU, tEddy: R.eddy.texture, uDt: dt, uTime: this.time, uFrame: this.frame }); R.air.reverse();
+      this._run('airSim', R.air[1], { tPos: R.air[0].textures[0], tVel: R.air[0].textures[1], tSurf: R.surf.texture, tFoam: fF, tFoamK: fK, tFlowUV: fU, tEddy: R.eddy.texture, uDt: dt, uTime: this.time, uFrame: this.frame }); R.air.reverse();
       const X = this.P.sed.uniforms, nu = ph.nu * vis, stir = ph.stir * this.opts.sediment; if (this._nu !== nu || this._cf !== ph.cf) { this._nu = nu; this._cf = ph.cf; X.uWs.value.set(...SAND.d.map((d) => fallSpeed(d, nu))); X.uUc.value.set(...SAND.d.map((d) => critSpeed(d, nu, ph.cf))); X.uPick.value.set(...SAND.d.map((d, i) => SAND.p[i] * pickUp(d, nu))); } // 粘いほどゆっくり沈む
       const sd = { tState: st, tFoam: fF, tFlowUV: fU, tEddy: R.eddy.texture, tBedN: R.bed.textures[0], uDt: dt, uTime: this.time, uStir: stir, uScene: s };
       this._run('sed', R.sed[1], { ...sd, tSed: R.sed[0].textures[0], tSedB: R.sed[0].textures[1], uCf: ph.cf, uInit: 0 }); R.sed.reverse(); const [sS, sB] = R.sed[0].textures;

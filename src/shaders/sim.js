@@ -141,15 +141,16 @@ void main() {
   float idx = float(N.y) / 2.0; dW *= idx; dE *= idx; dH *= idx;
   vec4 bed = textureLod(tBedN, vUv, 0.0); { vec4 sn = texture(tSedN, vUv); bed.z += sn.z * 1e-3; bed.xy += sn.xy; } // 積もった砂・削れた砂
   float h = 0.0; vec2 sl = bed.xy;
-  if (Hs > 1e-6) {
+  float bs0 = length(bed.xy), jz = jumpAt(vUv).z * smoothstep(0.8, 0.35, bs0);
+  if (Hs > 1e-6 || jz > 0.01) {
     // 溜まった水は平らな水面として岩と交差させ、薄い膜は底面に沿わせる
     float pool = smoothstep(0.004, 0.014, Hs) * step(1e-3, W); float bs = length(bed.xy);
     pool *= mix(1.0, smoothstep(0.010, 0.030, Hs), smoothstep(0.9, 1.8, bs)); // 急斜面を流れる水は面に沿わせる
     float eta = E / max(W, 1e-3); vec2 dEta = (dE - eta * dW) / max(W, 1e-3);
-    float jz = jumpAt(vUv).z * smoothstep(0.8, 0.35, bs), kw = 1.0 + 1.5 * jz; float stp = max(smoothstep(0.9, 2.2, length(dEta)) * smoothstep(0.012, 0.030, Hs), jz); if (stp > 0.01) { // 急な水面: 格子に斜めの崖が段々にならないよう、広めにならす
+    float kw = 1.0 + 1.5 * jz; pool = max(pool, smoothstep(0.0, 0.5, jz)); float stp = max(smoothstep(0.9, 2.2, length(dEta)) * smoothstep(0.012, 0.030, Hs), jz); if (stp > 0.01) { // 急な水面: 格子に斜めの崖が段々にならないよう、広めにならす
       float w0 = 0.0, e0 = 0.0; vec2 dw = vec2(0.0), de = vec2(0.0); ivec2 bc = ivec2(floor(g + 0.5));
-      for (int j = -3; j <= 3; j++) for (int i = -3; i <= 3; i++) { vec2 o = vec2(bc + ivec2(i, j)) - g; vec4 s = jz > 0.0 ? textureLod(tState, (g + 0.5 + o * kw) / vec2(N), 0.0) : T(bc + ivec2(i, j)); float w = exp(-dot(o, o) / 5.0) * smoothstep(1e-3, 8e-3, s.x); w0 += w; e0 += w * (s.x + s.w); vec2 d = o * (w / 2.5); dw += d; de += d * (s.x + s.w); }
-      if (w0 > 0.5) { e0 /= w0; eta = mix(eta, e0, stp); dEta = mix(dEta, (de - e0 * dw) / w0 * idx / kw, stp); }
+      for (int j = -3; j <= 3; j++) for (int i = -3; i <= 3; i++) { vec2 o = vec2(bc + ivec2(i, j)) - g; vec4 s = jz > 0.0 ? textureLod(tState, (g + 0.5 + o * kw) / vec2(N), 0.0) : T(bc + ivec2(i, j)); float w = exp(-dot(o, o) / 5.0) * mix(smoothstep(1e-3, 8e-3, s.x), 1.0, jz); /* 段差の前の薄い水や乾いた砂も同じ重みで含める */ w0 += w; e0 += w * (s.x + s.w); vec2 d = o * (w / 2.5); dw += d; de += d * (s.x + s.w); }
+      if (w0 > 0.5) { e0 /= w0; if (W < 1e-3) { eta = bed.z; dEta = bed.xy; } eta = mix(eta, e0, stp); dEta = mix(dEta, (de - e0 * dw) / w0 * idx / kw, stp); }
     }
     float hp = eta - bed.z; float hf = Hs; vec2 sf = bed.xy * 0.9 + dH;
     // 接触線の丸み: 前進する薄い縁に表面張力の厚みを与える

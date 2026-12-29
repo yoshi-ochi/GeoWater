@@ -80,7 +80,10 @@ void main() {
   float best = -1e3, bx = x, st = 0.0, pv = 0.0, bp = 0.0, bn = 0.0; int bi = -99; float wd = pre ? 0.26 : 0.13; // 崩れる前は広く探す
   for (int i = -14; i <= 14; i++) { float r = float(i) / 14.0, xi = max(x + r * wd, -1.2); float sl = (E(xi - dx * 1.5, z) - E(xi + dx * 1.5, z)) / (3.0 * dx) * step(1e-3, S(xi - dx * 1.5, z).x); float sc = sl * (1.0 - 0.35 * r * r) - kp * abs(xi - xm); if (i == bi + 1) bn = sc; if (sc > best) { best = sc; bx = xi; bi = i; bp = pv; bn = sc; } pv = sc; st = max(st, sl); }
   if (bi > -14 && bi < 14) { float dd = bp - 2.0 * best + bn; if (dd < -1e-5) bx += clamp(0.5 * (bp - bn) / dd, -0.5, 0.5) * wd / 14.0; } // 刻みの間を補う
-  float xn = mix(x, bx, pre ? 0.35 : 0.60); float v = clamp(mix(A.w, (xn - A.x) / max(uDt, 1e-4), 0.22), -0.3, 2.4); // 引き波に押されて止まる波にも付いていく
+  float xn = mix(x, bx, pre ? 0.35 : 0.60);
+  // 追跡の位置が波に合うまでは巻き込む形を出さず、見えている間は波より速く動かさない(1 コマで跳ぶと、波が急に折れて見える)
+  float cw_ = sqrt(9.81 * clamp(S(xn - 0.02, z).x, 0.012, 0.35)), seen = smoothstep(0.015, 0.06, B.z), gap = abs(xn - A.x - A.w * uDt), lock = 1.0 - smoothstep(0.010, 0.030, gap); { float lim = A.x + clamp(xn - A.x, -0.45 * uDt, (0.35 + 1.35 * cw_) * uDt); xn = mix(xn, lim, seen); } float off = abs(bx - xn);
+  float v = clamp(mix(A.w, (xn - A.x) / max(uDt, 1e-4), 0.22), -0.3, 2.4); // 引き波に押されて止まる波にも付いていく
   float yc = -9.0, yt = 9.0; for (int i = 0; i < 12; i++) yc = max(yc, E(xn - 0.018 * float(i), z)); for (int i = 1; i < 12; i++) { vec4 s = S(xn + 0.014 * float(i), z); yt = min(yt, s.x + s.w); }
   float J = max(yc - yt, 0.0), bed = S(xn, z).w, hf = max(yt - S(xn + 0.05, z).w, 0.0);
   J = mix(B.w, J, B.x < 0.0 ? 0.35 : 0.12); J = mix(J, 0.5 * (Bu.w + Bd.w), 0.25);
@@ -91,12 +94,12 @@ void main() {
     float th = uOnset - 0.16 * step(0.0, max(Bu.x, Bd.x)); P = uPlunge * smoothstep(0.022, 0.058, J) * (0.80 + 0.28 * sin(z * PI * 2.0 + uSeedW.x) + 0.16 * sin(z * PI * 5.0 + uSeedW.y)); P = sat(P);
     if ((st > th && J > 0.012 && J > 0.28 * hf) || (nbr && J > 0.010 && uOnset < 3.0)) e = 0.0;
   } else {
-    Tf *= mix(2.4, 1.0, smoothstep(0.0, 0.5, P)); e += uDt / Tf; if (e < 3.0) { if (Bu.x >= 0.0 && Bd.x >= 0.0) e = mix(e, 0.5 * (Bu.x + Bd.x) + uDt / Tf, 0.30); P = mix(P, 0.5 * (Bu.y + Bd.y), 0.15); }
+    Tf *= mix(2.4, 1.0, smoothstep(0.0, 0.5, P)); e += uDt / Tf * mix(lock, 1.0, max(seen, smoothstep(0.3, 0.6, e))); if (e < 3.0) { if (Bu.x >= 0.0 && Bd.x >= 0.0) e = mix(e, 0.5 * (Bu.x + Bd.x) + uDt / Tf, 0.30); P = mix(P, 0.5 * (Bu.y + Bd.y), 0.15); }
   }
   // 岩で列が乱れた所、陸の段差、弱い段差では普通の水面に戻す
   float ragged = max(abs(Au.x - Ad.x) * float(n) / (4.0 * float(o_)), uRock == 1 && N1.x < 1.5 && N2.x < 1.5 ? max(abs(N1.x - N2.x), max(abs(N1.x - A.x), abs(N2.x - A.x)) * 1.5) * float(n) / 4.0 : 0.0); if (uRock == 1) ragged = max(ragged, 0.55 * abs(N1.y - N2.y) * float(n) / 4.0); float rise = S(xn + J * 1.2, z).w - yt;
-  float tgt = e < 0.0 ? 0.0 : smoothstep(-0.05, 0.30, e) * smoothstep(0.12, 0.30, st) * smoothstep(0.011, 0.026, J) * (uRock == 1 ? smoothstep(1.5, 0.7, ragged) : smoothstep(4.0, 2.0, ragged)) * smoothstep(0.75, 0.30, rise / max(J, 0.01)) * step(-1.0, xn) * smoothstep(0.35 * J, 0.75 * J, S(xn - J * 0.8, z).x) * smoothstep(0.030, -0.005, bed); // 汀線を越えたら薄い打ち上げに戻す
-  float w = mix(B.z, 0.5 * (Bu.z + Bd.z), uRock == 1 ? 0.40 : 0.62); w += (tgt - w) * (1.0 - exp(-uDt * (tgt > w ? 18.0 : 9.0)));
+  float tgt = e < 0.0 ? 0.0 : smoothstep(-0.05, mix(0.85, 0.40, smoothstep(0.15, 0.6, P)), e) * mix(lock, 1.0, seen) * smoothstep(0.10, 0.045, off) * smoothstep(0.12, 0.30, st) * smoothstep(0.011, 0.026, J) * (uRock == 1 ? smoothstep(1.5, 0.7, ragged) : smoothstep(4.0, 2.0, ragged)) * smoothstep(0.75, 0.30, rise / max(J, 0.01)) * step(-1.0, xn) * smoothstep(0.35 * J, 0.75 * J, S(xn - J * 0.8, z).x) * smoothstep(0.030, -0.005, bed); // 汀線を越えたら薄い打ち上げに戻す
+  float w = mix(B.z, 0.5 * (Bu.z + Bd.z), uRock == 1 ? 0.40 : 0.62); w += (tgt - w) * (1.0 - exp(-uDt * (tgt > w ? 14.0 : 7.0)));
   if (uRock == 1) w = min(w, min(texelFetch(tFrB, ivec2(c.x, (c.y + 1) % n), 0).z, texelFetch(tFrB, ivec2(c.x, (c.y - 1 + n) % n), 0).z) + 0.07); // 1 列だけ飛び出さないよう、強さの変わり方に上限を置く
   if (xn > 0.97 || (e > 1.0 && J < 0.006)) xn = 2.0;
   else if (uRock == 0) w = min(w, min(texelFetch(tFrB, ivec2(c.x, (c.y + 2) % n), 0).z, texelFetch(tFrB, ivec2(c.x, (c.y - 2 + n) % n), 0).z) + 0.075); // 砕け始めの両端が四角く切れないよう、強さを沿岸方向になだらかにする
