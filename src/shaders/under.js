@@ -1,6 +1,7 @@
 import { COMMON, NOISE } from './common.js';
 import { SCENE_FN } from './render.js';
 import { KIND, PT } from './white.js';
+import { AIR_FN } from './air.js';
 
 // 水の中から見た景色。画素ごとに、視線の始まりが水の中かを調べ、水中なら水面と底の高さ場を視線に沿ってたどる。
 // 1) UNDER_POS_FS: 位置を書く(w = 9 水面の裏, 10 底, 11 どこにも当たらない) 2) UNDER_FS: 陰影と、途中の水・気泡・砂・光の筋
@@ -52,8 +53,8 @@ void main() {
   col = col * Tr + acc; float me = smoothstep(0.0026, 0.0008, top); col = mix(col, far_ * 0.42, me * 0.75); // 水ぎわに残る表面張力の縁
   outColor = vec4(grade(col), 1.0);
 }`;
-export const UNDER_VOL_FS = COMMON + NOISE + SCENE_FN + HF + /* glsl */`
-layout(location=0) out vec4 outA; layout(location=1) out vec4 outB; uniform sampler2D tPos, tVol; uniform highp sampler3D tNoise3; vec3 rs;
+export const UNDER_VOL_FS = COMMON + NOISE + SCENE_FN + HF + AIR_FN + /* glsl */`
+layout(location=0) out vec4 outA; layout(location=1) out vec4 outB; uniform sampler2D tPos, tVol, tLaceA; uniform highp sampler3D tNoise3; vec3 rs;
 float bayer(ivec2 p) { p &= 3; int a = p.x ^ p.y; return (float(((a & 1) << 3) | ((p.y & 1) << 2) | (a & 2) | ((p.y & 2) >> 1)) + 0.5) / 16.0; } // どの4×4の範囲にも16段が1回ずつ入る
 float causticAt(vec3 q) { float z = max(q.y - bedU(q.xz), 0.0); return textureLod(tCaustic, uvx(q.xz + rs.xz * (z / -rs.y)), 0.0).x; }
 void main() {
@@ -62,9 +63,9 @@ void main() {
   // ---- 途中の水: 吸収、散乱、気泡の雲、舞う砂、波で揺れる光の筋 ----
   float Lm = min(L, 2.6); vec3 Tr = vec3(1.0), acc = vec3(0.0); const int N = 10; float j = bayer(ivec2(gl_FragCoord.xy)), tp = 0.0; float fw = pow(max(dot(d, -rs), 0.0), 5.0); vec3 siltC = uScene == 0 ? vec3(0.455, 0.352, 0.222) : vec3(0.315, 0.275, 0.205);
   for (int i = 0; i < N + uZero2; i++) {
-    float u = (float(i) + j) / float(N), t = Lm * u * (0.35 + 0.65 * u), t1 = (float(i) + 1.0) / float(N); t1 = Lm * t1 * (0.35 + 0.65 * t1); float ds = t1 - tp; tp = t1; vec3 q = uCam + d * t; vec2 uv = uvx(q.xz); vec4 s = textureLod(tSurf, uv, 0.0); float dz = max(s.w - q.y, 0.0), h = max(s.z, 0.01); vec4 F = textureLod(tFoam, uv, 0.0);
-    float nz = textureLod(tNoise3, vec3(q.x - uTime * 0.05, q.y + uTime * 0.10, q.z) * 3.6, 0.0).r, nf = textureLod(tNoise3, vec3(q.x, q.y + uTime * 0.18, q.z) * 9.7, 0.5).r;
-    float dB = F.y * F.y * 62.0 * exp(-dz / (0.018 + 0.085 * F.x + 0.030 * F.y)) * smoothstep(0.30, 0.78, 0.62 * nz + 0.38 * nf + 0.22 * F.y); // 砕けた所から沈み込む気泡の雲
+    float u = (float(i) + j) / float(N), t = Lm * u * (0.35 + 0.65 * u), t1 = (float(i) + 1.0) / float(N); t1 = Lm * t1 * (0.35 + 0.65 * t1); float ds = t1 - tp; tp = t1; vec3 q = uCam + d * t; vec2 uv = uvx(q.xz); vec4 s = textureLod(tSurf, uv, 0.0); float dz = max(s.w - q.y, 0.0), h = max(s.z, 0.01); vec3 A = textureLod(tLaceA, uv, 0.0).yzw; float am = sat(0.55 * (A.x + A.y)), c0 = mix(0.60, 0.12, sqrt(am));
+    float nz = textureLod(tNoise3, smoothQ(tilt(vec3(q.x - uTime * 0.05, q.y - uTime * 0.06, q.z)) * 3.6), 0.0).r, nf = textureLod(tNoise3, smoothQ(tilt(vec3(q.x, q.y - uTime * 0.10, q.z)).zxy * 9.7), 0.0).r;
+    float dB = airAt(A, dz, h) * smoothstep(c0, c0 + 0.45, 0.62 * nz + 0.38 * nf); // 砕けた所から沈み込む気泡の雲
     float od = textureLod(tSedN, uv, 0.0).w, us = textureLod(tSed, uv, 0.0).w, r = min(0.13 / (0.4 * us + 1e-3), 12.0), dS = 0.32 * min(od, 5.0) / h * r * exp(-r * sat(1.0 - dz / h)) / (1.0 - exp(-r)) * (0.35 + 1.25 * nz);
     float ca = causticAt(q), sh = 1.0 - 0.7 * smoothstep(0.002, 0.018, textureLod(tVol, uvx(q.xz - rs.xz * (dz / -rs.y)), 0.0).x); vec3 lit = irradiance(vec3(0.0, 1.0, 0.0)) * exp(-uAbsorb * dz * 1.3) + uSunColor * uSun.y * exp(-uAbsorb * dz * 1.2) * sh * mix(1.0, ca, smoothstep(0.0, 0.10, dz) * 0.85) * (0.32 + 1.5 * fw);
     float b0 = 0.55 + 0.75 * cl; vec3 ex = uAbsorb + b0 + dB + dS; vec3 sc = lit * (b0 * deep * 1.45 + dB * vec3(0.62, 0.70, 0.69) + dS * siltC * 0.80); vec3 a = exp(-ex * ds); acc += Tr * sc / ex * (1.0 - a); Tr *= a;
