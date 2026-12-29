@@ -1,7 +1,7 @@
 import { COMMON, NOISE } from './common.js';
 import { SCENE_FN } from './render.js';
 import { KIND, PT } from './white.js';
-import { AIR_FN } from './air.js';
+import { AIR_FN } from './common.js';
 
 // 水の中から見た景色。画素ごとに、視線の始まりが水の中かを調べ、水中なら水面と底の高さ場を視線に沿ってたどる。
 // 1) UNDER_POS_FS: 位置を書く(w = 9 水面の裏, 10 底, 11 どこにも当たらない) 2) UNDER_FS: 陰影と、途中の水・気泡・砂・光の筋
@@ -78,7 +78,7 @@ void main() {
   ivec2 c = cell(); vec4 P = texelFetch(tPos, c, 0), V = texelFetch(tVel, c, 0); vB = vec4(0.0); vD = vec2(0.0); if (P.w <= 0.0 || int(V.w) != FOAM) CULL
   float s = fract(V.w) / 0.98, age = max(V.y, 0.0), a = fract(s * 31.73), b = fract(s * 71.31), g = fract(s * 113.7); vec4 sf = textureLod(tSurf, toUV(P.xz), 0.0); float dep = (0.010 + 0.17 * a * a) * exp(-age * mix(1.4, 3.6, b)); if (sf.z < 0.012 || dep < 0.0025) CULL
   dep = min(dep, sf.z * 0.92); vec3 X = vec3(P.x + 0.012 * sin(age * 9.0 + s * 90.0) * dep * 20.0 * (g - 0.5), sf.w - dep, P.z + 0.010 * sin(age * 11.0 + s * 50.0) * dep * 20.0 * (a - 0.5)); vec4 q = uMVP * vec4(X, 1.0); if (q.w < 0.035) CULL
-  float dist = length(uCam - X); if (dist < 0.075) CULL float r = mix(0.00035, 0.0015, b * b * b), R = r / (dist * uPixel), sp = min((0.004 + 0.010 * g) / (dist * uPixel), 15.0), R1 = clamp(R, 0.55, 14.0); vB = vec4(R1, sp, s * 40.0, min(1.0, sq(R / R1)) * smoothstep(0.07, 0.20, dist) * smoothstep(0.0, 0.08, age + 0.03)); vD = vec2(dist, 0.0); gl_Position = q; gl_PointSize = 2.0 * (R1 + sp) + 1.0;
+  float dist = length(uCam - X); if (dist < 0.075) CULL float r = mix(0.00030, 0.0019, b * b * b) * mix(1.0, 0.28, smoothstep(0.015, 0.10, dep)), R = r / (dist * uPixel), sp = min((0.004 + 0.010 * g) / (dist * uPixel), 15.0), R1 = clamp(R, 0.55, 14.0); vB = vec4(R1, sp, s * 40.0, min(1.0, sq(R / R1)) * smoothstep(0.07, 0.20, dist) * smoothstep(0.0, 0.08, age + 0.03)); vD = vec2(dist, 0.0); gl_Position = q; gl_PointSize = 2.0 * (R1 + sp) + 1.0;
 }`;
 export const BUBBLE_FS = COMMON + NOISE + SCENE_FN + /* glsl */`flat in vec4 vB; flat in vec2 vD; uniform sampler2D tGPos, tUA, tUB; out vec4 outColor;
 void main() {

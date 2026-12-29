@@ -103,3 +103,28 @@ in vec3 position;
 out vec2 vUv;
 void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }
 `;
+
+// ---- 水中の気泡に共通の式(air.js, render.js, under.js で使う) ----
+export const AIR_FN = /* glsl */`
+vec3 smoothQ(vec3 q) { q = q * 48.0 - 0.5; vec3 i = floor(q), f = q - i; return (i + f * f * (3.0 - 2.0 * f) + 0.5) / 48.0; } // 立体模様の画素の角を見せない
+vec3 tilt(vec3 q) { return mat3(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60) * q; }
+// もやの塊の模様。向きを斜めにして波打たせ、くり返しの並びを見せない
+vec3 cloudQ(vec3 q) { q.xz = mat2(0.82, 0.57, -0.57, 0.82) * q.xz + 0.045 * sin(q.zx * vec2(11.0, 13.7) + vec2(0.0, 2.0)) + 0.09 * sin(q.zx * vec2(4.3, 3.1) + 1.0); return vec3(q.x + 0.35 * q.y, q.y * 1.3 + 0.21 * q.x, q.z); }
+// 波が水をかき混ぜる強さ。空気を取り込んだばかりの所(A.x)と、気泡の残る浅瀬で大きい
+float airStir(vec3 A, float h) { return sat(0.60 * A.x + 0.45 * A.y * smoothstep(0.065, 0.020, h)); }
+// 深さ dz に漂っていられる気泡の大きさの上限(0 = 微細だけ, 1 = 大きい泡まで)。大きい泡ほど速く浮くので、よくかき混ざる所でしか深くへ届かない
+float airBig(vec3 A, float dz, float h) { float w = airStir(A, h); return w * exp(-sq(dz / (0.012 + 0.044 * w))); }
+// 水面から dz 下での濃さ[1/m]。大きい泡は水面近くに集まり、細かい泡は深くまで漂うが、深いほど薄れる。まばらになった細かい泡は、水を濁らせず粒としてだけ見える
+float airThin(float dz) { return 1.0 / (1.0 + sq(dz / 0.055)); }
+float airAt(vec3 A, float dz, float h) { float d = clamp(A.z, 0.006, max(h, 0.006)), z = dz / d, y = dz / max(h, 0.006); return (A.x * 1.45 * exp(-1.4 * z * z) + A.y * sat(0.30 + 1.1 * A.y) * 1.25 * exp(-0.7 * z)) / d * airThin(dz) * smoothstep(1.25, 0.80, y); }
+`;
+// 並んだ気泡(NOISE と gPx が要る)。cs = 升目の大きさ[m], p = 気泡のある割合。x = 覆う割合, y = 明るさ(縁が銀色で、光の点が1つ)。粒が画素より小さい遠目でも、面を白く塗らない
+export const BEADS_FN = /* glsl */`
+// 粒の模様を運ぶ速さ。前後 9cm でならし、速さが急に変わる所では運ぶ量を抑えて、粒が引き伸ばされないようにする
+vec2 beadFlow(vec2 uv) { const vec2 e = vec2(0.02, 0.0); vec2 a = textureLod(tFoamK, uv - 2.0 * e, 0.0).zw, b = textureLod(tFoamK, uv - e, 0.0).zw, c = textureLod(tFoamK, uv, 0.0).zw, d = textureLod(tFoamK, uv + e, 0.0).zw, f = textureLod(tFoamK, uv + 2.0 * e, 0.0).zw; return (a + 2.0 * b + 3.0 * c + 2.0 * d + f) / (9.0 + 3.0 * (length(f - a) + length(d - b)) / 0.135); }
+vec2 beads(vec2 q, float cs, int sd, float p) {
+  vec2 r = vec2(0.0, 0.8), g = mat2(0.80, 0.60, -0.60, 0.80) * q / cs + 0.45 * sin(q.yx / cs * vec2(0.37, 0.31) + float(sd)); float px = gPx / cs, fd = smoothstep(0.55, 0.22, px);
+  if (fd > 0.01) { g.x += 0.5 * mod(floor(g.y), 2.0); vec3 h = hash3(ivec2(floor(g)), sd), h2 = hash3(ivec2(floor(g)), sd + 17); float R = mix(0.12, 0.46, h.z * h.z); vec2 e = (fract(g) - 0.5 - (h.xy - 0.5) * (1.0 - 2.0 * R)) / R; float d = length(e), c = sat((1.0 - d) * R / max(px, 1e-3) + 0.5) * smoothstep(0.0, 0.12, p - h2.x); r = vec2(c, 0.62 + 0.42 * smoothstep(0.35, 0.90, d) + 0.7 * smoothstep(0.42, 0.12, length(e - vec2(-0.25, 0.40)))); }
+  return mix(vec2(0.07 * p, 0.85), r, fd);
+}
+`;

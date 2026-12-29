@@ -12,9 +12,10 @@ void main() {
   float dry = 1.0 - smoothstep(1.5e-4, 1.5e-3, h), st = uScene == 1 ? smoothstep(0.6, 1.4, length(textureLod(tBedN, vUv, 3.0).xy)) * smoothstep(0.05, 0.02, h) : 0.0;
   float A = texture(tLaceA, back).x; A = max(A * exp(-uDt * (0.21 + 0.40 * dry + 5.0 * st)) - 0.014 * uDt, 0.0); A = max(A, 0.62 * smoothstep(0.0015, 0.0080, texture(tVol, vUv).x));
   // 水中に取り込まれた空気: 表面の泡ではなく、表面の泡や波の前面と同じ速さで運ぶ。大きい泡は1秒ほどで浮き、細かい泡は何秒も漂って次の波に重なる
-  vec4 s = texture(tState, vUv), F = texture(tFoam, vUv); vec2 bw = back; vec3 B = texture(tLaceA, bw).yzw;
+  vec4 s = texture(tState, vUv), F = texture(tFoam, vUv); vec2 bw = back + vec2(uDt * 0.035 * smoothstep(0.03, 0.10, h), 0.0) / DOM_SIZE, bd = vec2(0.016) / DOM_SIZE; vec3 B = texture(tLaceA, bw).yzw, Bn = 0.25 * (texture(tLaceA, bw + vec2(bd.x, 0.0)).yzw + texture(tLaceA, bw - vec2(bd.x, 0.0)).yzw + texture(tLaceA, bw + vec2(0.0, bd.y)).yzw + texture(tLaceA, bw - vec2(0.0, bd.y)).yzw);
+  B.yz = mix(B.yz, Bn.yz, min(uDt * 45.0, 0.8) * smoothstep(0.03, 0.10, h)); // 細かい泡は水の乱れと、底近くを沖へ戻る流れ(秒速3.5cm)で沖へも広がる。拡散係数は約0.003 m²/s
   B.xy *= clamp(h / max(texture(tState, bw).x, 1e-3), 0.9, 1.10); float in_ = F.y * F.y * smoothstep(0.004, 0.022, h), room = smoothstep(0.0, uScene == 0 ? 0.036 : 0.055, h);
-  B.x = B.x * exp(-uDt / (0.30 + 9.0 * min(h, 0.09))) + 9.0 * uDt * in_ * max((uScene == 0 ? 4.6 : 3.4) * room - B.x, 0.0); B.y = B.y * exp(-uDt / (1.6 + (uScene == 0 ? 170.0 : 85.0) * min(h, 0.06) * (0.7 + 0.6 * F.x))) + (uScene == 0 ? 4.0 : 2.2) * uDt * in_ * max((uScene == 0 ? 3.4 : 2.5) * room * smoothstep(0.03, 0.55, F.y) - B.y, 0.0);
+  B.x = B.x * exp(-uDt / (0.30 + 9.0 * min(h, 0.09))) + 9.0 * uDt * in_ * max((uScene == 0 ? 4.6 : 3.4) * room - B.x, 0.0); B.y = B.y * exp(-uDt * 0.10 * smoothstep(0.05, 0.15, h) - uDt / (1.6 + (uScene == 0 ? 170.0 : 85.0) * min(h, 0.06) * (0.7 + 0.6 * F.x))) + (uScene == 0 ? 4.0 : 2.2) * uDt * in_ * max((uScene == 0 ? 3.4 : 2.5) * room * smoothstep(0.03, 0.55, F.y) - B.y, 0.0);
   float dp = min(h, 0.015 + 0.16 * F.x * sqrt(in_)); B.z = max(B.z - uDt * 0.012, min(h, 0.02)); B.z += max(dp - B.z, 0.0) * (1.0 - exp(-uDt * 7.0)); B.z = min(B.z, max(h, 0.004)); if (h < 1e-3 || toWorld(vUv).x < -1.2) B = vec3(0.0);
   outA = vec4(A, clamp(B, 0.0, 6.0));
 }`;
