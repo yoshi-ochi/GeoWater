@@ -4,6 +4,7 @@ import * as TS from './shaders/terrain.js';
 import * as SS from './shaders/sim.js';
 import * as RS from './shaders/render.js';
 import { FRONT_FS } from './shaders/breaker.js';
+const FOAMS = { cream: 0, half: 0.5, bubble: 1 }; // 泡の質感
 import * as WS from './shaders/white.js';
 import * as DS from './shaders/sand.js';
 import { waveTextures } from './wave-table.js';
@@ -64,7 +65,7 @@ export class GeoWater extends THREE.Group {
     if (!renderer.extensions.has('EXT_color_buffer_float')) throw new Error('GeoWater: 浮動小数点テクスチャへの描画に未対応の端末です');
     renderer.extensions.get('OES_texture_float_linear');
     this.renderer = renderer;
-    this.opts = { scene: 'sand', level: 2, quality: 'medium', seed: 1, walls: true, clarity: 0.6, sediment: 1, viscosity: 1, exposure: 0.62, maxPixels: 1.0e6, cloud: 0.45, floats: 'none', foam: 'bubble', ...opts }; this._sunAuto = this.opts.sunAzimuth == null && this.opts.sunElevation == null; { const d = SUN[this.opts.scene] || SUN.sand; this.opts.sunAzimuth ??= d[0]; this.opts.sunElevation ??= d[1]; }
+    this.opts = { scene: 'sand', level: 2, quality: 'medium', seed: 1, walls: true, clarity: 0.6, sediment: 1, viscosity: 1, exposure: 0.62, maxPixels: 1.0e6, cloud: 0.45, floats: 'none', foam: 'half', ...opts }; this._sunAuto = this.opts.sunAzimuth == null && this.opts.sunElevation == null; { const d = SUN[this.opts.scene] || SUN.sand; this.opts.sunAzimuth ??= d[0]; this.opts.sunElevation ??= d[1]; }
     this.q = { ...(QUALITY[this.opts.quality] || QUALITY.medium), ...this.opts.override };
     this.time = 0; this.frame = 0; this.acc = 0; this._waves = []; this._nextWave = 0; this._waveN = 0; this.resolution = 1; this._v2 = new THREE.Vector2();
     { const b = this.opts.breaker, v = b in BREAKERS ? BREAKERS[b].xi : parseFloat(b); this.opts.breaker = Number.isFinite(v) ? v : null; } this.sceneName = this.opts.scene; this._sea();
@@ -98,7 +99,7 @@ export class GeoWater extends THREE.Group {
       tSurf: null, tFoam: null, tFlowUV: null, tFoamK: null, tMap: null, tCurve: null, tJet: null, tGround: null, tBedN: null, tBedM: null, tBedL: null, tDetail: null, tFoamTex: null, tCaustic: null, tSky: null, tSed: null, tSedN: null, tGrain: null, tVol: null, tLaceA: null, tPlA: null, tNoise3: null, tFrA: null, tFrB: null,
       uCam: new THREE.Vector3(), uSun: new THREE.Vector3(0, 1, 0), uSunColor: new THREE.Color(), uAbsorb: new THREE.Vector3(), uScatter: new THREE.Vector3(),
       uGradeLow: new THREE.Vector3(0.050, 0.058, 0.072), uGradeHigh: new THREE.Vector3(0.982, 0.968, 0.940),
-      uTime: 0, uSea: 0, uExposure: 1, uBase: -0.40, uScene: 0, uDebug: 0, uFroth: this.opts.foam === 'cream' ? 0 : 1, uInvModel: new THREE.Matrix4(),
+      uTime: 0, uSea: 0, uExposure: 1, uBase: -0.40, uScene: 0, uDebug: 0, uFroth: FOAMS[this.opts.foam] ?? 0.5, uInvModel: new THREE.Matrix4(),
     });
     this.shared.tNoise3.value = foamNoise(); this._disposables.push(this.shared.tNoise3.value); const wt = waveTextures(); this.shared.tCurve.value = wt.curve; this.shared.tJet.value = wt.jet; this._disposables.push(wt.curve, wt.jet); const WT = { tCurve: wt.curve, tJet: wt.jet };
     this.P = {
@@ -288,8 +289,8 @@ export class GeoWater extends THREE.Group {
     if (xi == null) xi = slope / Math.sqrt(H / L0(T)); else { if (!rock) slope = BASE_SLOPE * Math.min(1.5, Math.max(0.46, Math.pow(xi / 1.6, 0.55))); T = Math.min(5.2, Math.max(1.8, xi * Math.sqrt(H * 6.2832 / 9.81) / slope)); }
     this.sea = { xi, slope, T, H, shore: 0.055 + 1.6 * Math.max(0, BASE_SLOPE - slope) / BASE_SLOPE * 0.55, plunge: ss(0.42, 0.95, xi) * (1 - ss(2.2, 3.5, xi)), onset: 0.5 + 8 * ss(3.1, 4.1, xi), wide: rock ? 1 : 1 + 1.6 * ss(2.9, 4.1, xi) }; // 勾配が急で波が緩いほど、崩れずに駆け上がる
   }
-  /** 水面の泡の質感: 'bubble' = 粒と穴のある泡, 'cream' = なめらかな泡(以前の版) */
-  setFoam(k) { this.opts.foam = k === 'cream' ? 'cream' : 'bubble'; this.shared.uFroth.value = this.opts.foam === 'cream' ? 0 : 1; return this; }
+  /** 水面の泡の質感: 'bubble' = 粒と穴のある泡, 'half' = 半々, 'cream' = なめらかな泡(以前の版) */
+  setFoam(k) { this.opts.foam = k in FOAMS ? k : 'half'; this.shared.uFroth.value = FOAMS[this.opts.foam]; return this; }
   setClarity(c) { this.opts.clarity = c; this._applyClarity(); return this; }
   setViscosity(v) { this.opts.viscosity = v; return this; }
   /** 砂の巻き上がりやすさ。0 で止まり、1 が標準の砂浜 */

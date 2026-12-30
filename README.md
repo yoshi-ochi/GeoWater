@@ -33,7 +33,7 @@ http://localhost:5188 を開く。ドラッグで回転、ホイールで拡大�
 | `quality` | `low` / `medium` / `high`(省略時: スマホは low、PC は medium) |
 | `sun-azimuth` `sun-elevation` | 太陽の向きと高さ(度)。省略時は砂浜が逆光ぎみ、岩礁が横からの光 |
 | `clarity` | 水の透明度 0〜1 |
-| `foam` | 水面の泡の質感。`bubble` 粒と穴のある泡(標準) / `cream` なめらかな泡(以前の版。git のタグ `foam-cream` と同じ絵) |
+| `foam` | 水面の泡の質感。`half` 半々(標準) / `bubble` 粒と穴のある泡(タグ `foam-bubble`) / `cream` なめらかな泡(タグ `foam-cream`) |
 | `sediment` | 砂の巻き上がりの強さ 0〜3(省略時 1、0 で砂なし) |
 | `seed` | 地形の乱数 |
 | `walls` | `off` で断面を隠す |
