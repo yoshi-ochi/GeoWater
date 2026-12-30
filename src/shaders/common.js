@@ -139,3 +139,19 @@ vec2 beads(vec2 q, float cs, int sd, float p, mat2 M) {
   return mix(vec2(0.07 * p, 0.85), r, fd);
 }
 `;
+
+// 取り残された泡が弾ける時期(NOISE が要る)。地図(lace.js)と画面(render.js)で同じ泡を指す
+export const POP_FN = /* glsl */`
+#define POP_C 0.0046 // 泡1つの差し渡し[m]
+#define POP_T 0.10   // 弾けきるまで[秒]
+// 弾ける時期(寿命のどこか)。隣どうしが続けて弾けるよう、2cmほどのまとまりでも揃える。どちらも一様乱数なので、全体の減り方は 1 - 経過^3 のまま
+float popAt(ivec2 id, float r) { float x = 0.6 * r + 0.4 * hash3(ivec2(floor((vec2(id) + r) * POP_C / 0.021)), 41).x, y = 1.0 - x; x = x < 0.4 ? x * x / 0.48 : y < 0.4 ? 1.0 - y * y / 0.48 : (x - 0.2) / 0.6; return pow(x, 1.0 / 3.0); }
+// 取り残された泡の1粒。c.xy = 中心からの向き, c.z = 中心0〜縁1(1より外は泡どうしの隙間), c.w = 弾けるまでの熟し具合。返り値 = 残っている割合
+float popCell(vec2 p, float u, float life, out vec4 c) {
+  vec2 q = p / POP_C; ivec2 g = ivec2(floor(q)), i1 = g, i2 = g; vec2 f = q - vec2(g), v1 = vec2(0.0); float d1 = 9.0, d2 = 9.0, r1 = 0.0, r2 = 0.0, R1 = 0.6;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { ivec2 o = ivec2(i, j); vec3 h = hash3(g + o, 23); vec2 v = vec2(o) + 0.5 + (h.xy - 0.5) * 0.8 - f; float w = 0.40 * (fract(h.x * 13.7 + h.y * 5.1) - 0.6), d = length(v) - w; // w = 粒の大きさの違い
+    if (d < d1) { d2 = d1; i2 = i1; r2 = r1; d1 = d; v1 = v; i1 = g + o; r1 = h.z; R1 = 0.62 + w; } else if (d < d2) { d2 = d; i2 = g + o; r2 = h.z; } }
+  float t = popAt(i1, r1), e = u - t, z = length(v1) / R1, b = e * life / POP_T, a = e < 0.0 ? 1.0 : smoothstep(b * 1.3 - 0.30, b * 1.3, z) * step(b, 1.0) * smoothstep(1.25, 1.05, z); // 中央から穴が広がり、縁が最後に切れる
+  if (z > 1.0 && u > popAt(i2, r2)) a *= smoothstep(1.16, 1.0, z); /* 隣が弾けた側は、多角形でなく丸い輪郭になる */ c = vec4(-v1 / R1, z, smoothstep(-0.20, -0.02, e)); return a;
+}
+`;

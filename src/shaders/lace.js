@@ -1,4 +1,4 @@
-import { COMMON, NOISE } from './common.js';
+import { COMMON, NOISE, POP_FN } from './common.js';
 
 // 引き波のあとに残るレース状の泡。網の切れ端(直径 20〜34cm)を1枚ずつ水の流れに乗せて動かし、量に応じて穴を広げ、壁を細らせる。
 // 寿命も模様も1枚ごとに違い、重なりの薄い所にだけ足すので、面全体の模様が同時に張り替わることはない。
@@ -38,11 +38,18 @@ vec2 laceNet(vec2 q, float t, float lod) {
   c = smoothstep(0.30, 0.62, c + 0.32 * (bub - 0.42)) * step(0.02, c); return vec2(c, c * (0.18 + 0.62 * bub));
 }
 `;
-// 取り残された泡: 水に乗った泡(tLive)を写し続け、水が引いた所では写すのをやめて地面に留める。留めた泡は動かず、気泡の数を減らして消える。a = 取り残された度合い
+// 取り残された泡: 水に乗った泡(tLive)を写し続け、水が引いた所では写すのをやめて地面に留める。留めた泡は動かず、薄くもならず、数mmの泡ごとに弾けて消える。a = 取り残された度合い
 // 減り方: 前半は緩やかで、後半に一気に減る。1割ほどの場所は倍の時間残る。そのために、取り残された瞬間の量と、寿命のどこまで来たか(outAge)を覚えておく
 export const STAY_FS = COMMON + NOISE + /* glsl */`
 #define STAY_T 1.8 // 大半が消えるまで[秒]
 in vec2 vUv; layout(location=0) out vec4 outColor; layout(location=1) out vec4 outAge; uniform sampler2D tLive, tStay, tAge, tState, tFoamTex, tBedN; uniform float uDt, uNet; uniform int uFrame;` + RAFT_FN + NET_FN + /* glsl */`
+` + POP_FN + /* glsl */`// 弾けた泡から飛び散る点
+float specks(vec2 p, float u, float life) {
+  vec2 q = p / POP_C; ivec2 c = ivec2(floor(q)); vec2 f = q - vec2(c); float m = 0.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { ivec2 o = ivec2(i, j); vec3 h = hash3(c + o, 23); if (h.y < 0.45) continue; float e = (u - popAt(c + o, h.z)) * life / 0.16; if (e <= 0.0 || e >= 1.0) continue;
+    float a = 6.2832 * fract(h.x * 7.13 + h.y * 3.7); vec2 v = vec2(o) + 0.5 + (h.xy - 0.5) * 0.8 - f + vec2(cos(a), sin(a)) * (0.35 + 0.65 * sqrt(e)); m = max(m, smoothstep(0.30, 0.12, length(v)) * (1.0 - e * e)); }
+  return m;
+}
 void main() {
   vec4 s = texture(tState, vUv), N = texelFetch(tLive, ivec2(gl_FragCoord.xy), 0), S = texelFetch(tStay, ivec2(gl_FragCoord.xy), 0); float k = stickOf(s.x, s.yz / max(s.x, 5e-4)); if (k <= 0.0 || S.g + N.g < 0.004) { outColor = vec4(N.rgb, k); outAge = vec4(N.g, 0.0, 0.0, 1.0); return; }
   vec2 p = toWorld(vUv); { // 動く泡を後退する水際で1列ずつ写すと、模様が沖の向きへ引き伸ばされる。写すのは大まかな量だけにし、模様は地面に固定したものから作る
@@ -50,8 +57,8 @@ void main() {
   float n = 0.45 * textureLod(tFoamTex, p * 0.8 + 0.3, 3.0).w + 0.55 * textureLod(tFoamTex, p.yx * 2.7 + 0.1, 2.0).w, n2 = 0.5 * textureLod(tFoamTex, p * 1.3 + 0.7, 2.5).w + 0.5 * textureLod(tFoamTex, p.yx * 3.1 + 0.4, 2.0).w, st = smoothstep(0.8, 1.8, length(textureLod(tBedN, vUv, 2.0).xy));
   float life = STAY_T * mix(0.80, 1.02, smoothstep(0.30, 0.70, n)) * (1.0 + smoothstep(0.655, 0.69, n2)) / (1.0 + 0.9 * st); // 寿命は場所ごとに少し違い、1割ほどは倍。切り立つ面では早い
   float w = sq(1.0 - k); vec2 A = texelFetch(tAge, ivec2(gl_FragCoord.xy), 0).xy; A = vec2(mix(A.x, N.g, w), A.y * (1.0 - w) + uDt * k / life); // 水に浸かっている間は今の泡に合わせ続け、時計も進めない
-  float g = A.x * (1.0 - min(A.y * A.y * A.y, 1.0)), hue = S.g > 0.0 ? S.r / S.g : 0.0; vec3 D = S.g > 0.02 ? vec3(hue * g, g, S.b / S.g * g) : vec3(g * 0.6, g, g * 0.3);
-  outColor = vec4(mix(D, N.rgb, w), k); outAge = vec4(A, 0.0, 1.0);
+  vec4 c; bool gone = A.y > 1.15, on = A.x > 0.02 && w < 0.99 && !gone; float al = on ? popCell(p, A.y, life, c) : gone ? 0.0 : 1.0, g = A.x * al, hue = S.g > 0.0 ? S.r / S.g : 0.0; vec3 D = S.g > 0.02 ? vec3(hue * g, g, S.b / S.g * g) : vec3(g * 0.6, g, g * 0.3); if (on) D = max(D, vec3(0.7, 0.85, 0.25) * specks(p, A.y, life) * smoothstep(0.15, 0.5, A.x)); // しぶきの点が飛ぶ
+  outColor = vec4(mix(D, N.rgb, w), k); outColor.b = mix(outColor.b, min(A.y, 1.0), smoothstep(0.1, 0.5, k)); /* 取り残された所の b は、寿命のどこまで来たか */ outAge = vec4(A, 0.0, 1.0);
 }`;
 
 // P = (x, z, 向き, 残り 1→0), V = (乱数, 半径, 経過[秒], 現れるのにかける時間[秒])

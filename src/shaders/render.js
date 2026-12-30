@@ -1,4 +1,4 @@
-import { COMMON, NOISE, AIR_FN, BEADS_FN, PLUME_FN } from './common.js';
+import { COMMON, NOISE, AIR_FN, BEADS_FN, PLUME_FN, POP_FN } from './common.js';
 import { BREAKER_FN, BREAKER_SURF } from './breaker.js';
 import { KIND, PT } from './white.js';
 
@@ -201,7 +201,7 @@ void main() {
 }`;
 
 // ---- 2) 1 画素 1 回だけ陰影を計算(上面と側壁は別プログラム) ----
-export const SHADE_FS = COMMON + NOISE + SCENE_FN + /* glsl */`
+export const SHADE_FS = COMMON + NOISE + POP_FN + SCENE_FN + /* glsl */`
 in vec2 vUv; out vec4 outColor; uniform sampler2D tPos, tNrm; uniform float uPixel;
 // cw = 巻き込みの割合, cn = その面の向き, ci = (白さ, 厚み)
 vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
@@ -223,7 +223,7 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
   float nv = dot(Nw, V); if (nv < 0.03) { Nw = normalize(Nw + V * (0.03 - nv)); nv = 0.03; }
 
   // ---- 泡: 気泡の塊ひとつずつの丸みから、覆う範囲・向き・厚みを求める ----
-  float stp = max(smoothstep(0.9, 2.4, length(s.xy)) * (1.0 - cw), smoothstep(0.10, 0.55, cw)); vec3 sb = vec3(0.0); float ml = lodM(float(textureSize(tMap, 0).y) * 0.5) + 1.9 * stp; vec4 fm = textureLod(tMap, uv, ml); bool stay = fm.a > 0.5; float tm = stay ? 0.0 : uTime; // 取り残された泡: 模様を流さず、その場に留める
+  float stp = max(smoothstep(0.9, 2.4, length(s.xy)) * (1.0 - cw), smoothstep(0.10, 0.55, cw)); vec3 sb = vec3(0.0); float ml = lodM(float(textureSize(tMap, 0).y) * 0.5) + 1.9 * stp; vec4 fm = textureLod(tMap, uv, ml); bool stay = fm.a > 0.5; float age = stay ? fm.b : 0.0; if (stay) fm.b = fm.g * 0.3; float tm = stay ? 0.0 : uTime; // 取り残された泡: 模様を流さず、その場に留める
   float cov = max(fm.g, smoothstep(0.05, 0.75, ci.x) * smoothstep(0.10, 0.55, cw)); if (stp > 0.01 && cov > 0.01) { // 急な落ち口と砕けた前面: 真上からの地図では縦に伸びるので、面に沿う座標で気泡の塊を作り直す
     float al = abs(Nw.x) > abs(Nw.z) ? p.y : p.x, up1 = smoothstep(0.80, 0.55, Nw.y); bool dn = up1 >= 0.5; vec4 c2 = cyc2(uTime), fu = vec4(0.0); if (!dn && !stay) { vec4 f = textureLod(tFlowUV, uv, 0.0); vec2 ag = max(cycAge(uTime), 0.05); fu = mix(f.xy / ag.x, f.zw / ag.y, smoothstep(0.0, 1.0, abs(2.0 * fract(uTime / CYC) - 1.0))).xyxy * c2.xxyy; } /* 移動量 ÷ 経過 = 表面の速さ(テクスチャの数は上限なので増やせない) */ float kw = dn || stay ? 0.0 : smoothstep(0.15, 0.85, abs(c2.x) / (0.5 * CYC2)); vec2 cs = stay ? vec2(0.0) : c2.zw * 5.0; float lf = lodM(2.1 * float(textureSize(tFoamTex, 0).x)), e = max(0.0040, gPx);
 #define LUMP(q) (0.50 * textureLod(tFoamTex, (q) * 1.7 + vec2(0.17, tm * 0.11), max(lf, 4.0)).w + 0.33 * textureLod(tFoamTex, (q) * 3.1, max(lf + 0.5, 3.0)).w + 0.17 * textureLod(tFoamTex, (q) * vec2(5.3, 4.6) + vec2(0.31, tm * 0.23), max(lf + 1.3, 2.4)).w)
@@ -245,13 +245,17 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
 #define GRN(o) mix(mix(textureLod(tFoamTex, qb + (o), lf).z, textureLod(tFoamTex, qa + (o), lf).z, ka), mix(textureLod(tFoamTex, qb * 0.43 + (o), lf).z, textureLod(tFoamTex, qa * 0.43 + (o), lf).z, ka), 0.45)
       float b0 = GRN(vec2(0.0)); bub = b0; gb += vec2(GRN(o) - b0, GRN(o.yx) - b0) * 0.75 * fg; if (uNet > 0.5) { fm.g *= mix(1.0, smoothstep(0.02, 0.42, fm.g * 0.75 + 0.55 * b0 - 0.12), fg); gr0 = fg; }
       else { float tn = smoothstep(0.0022, 0.0009, gPx) * (1.0 - stp), th = 0.80 - 0.98 * fm.g; fm.g = mix(fm.g, smoothstep(th - 0.10, th + 0.12, b0), tn); /* 濃さに応じた数の気泡を描く。薄い所は半透明の白でなく、まばらな粒になる */ gr0 = mix(fg, tn, smoothstep(0.75, 0.30, textureLod(tMap, uv, max(3.0, ml)).g)); gb += vec2(GRN(o) - b0, GRN(o.yx) - b0) * 0.4 * (gr0 - fg); } }
+    if (stay && gPx < 0.0022) { // 弾ける前の泡: 膜が薄く膨らんで砂が透け、縁が光る。弾けると中央から穴が広がる
+      vec4 c; float al = popCell(p, age, 1.7, c), nr = smoothstep(0.0022, 0.0010, gPx) * (1.0 - stp), rp = c.w * nr, rim = smoothstep(0.50, 0.88, c.z), spot = smoothstep(0.30, 0.12, length(c.xy - vec2(-0.30, -0.32)));
+      { vec2 e = vec2(px.x, 0.0) / exp2(ml), f = vec2(0.0, px.y) / exp2(ml); float m = max(max(textureLod(tMap, uv + e, ml).g, textureLod(tMap, uv - e, ml).g), max(textureLod(tMap, uv + f, ml).g, textureLod(tMap, uv - f, ml).g)), gr = nr * smoothstep(0.05, 0.25, age); fm.g = mix(fm.g, max(fm.g, smoothstep(0.10, 0.40, m)), gr); } /* 地図の粗い欠け方でなく、画面の細かさで切り抜く */
+      fm.g *= mix(1.0, al, nr) * mix(1.0, mix(0.46, 1.0, max(rim, spot)), rp); fm.r += rp * (0.34 * max(rim, spot) - 0.14); gb += c.xy * rp * 0.8 * (1.0 - rim); }
     if (uFroth > 0.0) fin = 0.0; /* 長く運ぶ粒は伸びて縞になるので、なめらかな泡だけで使う */ if (fin > 0.0) { vec4 fu = textureLod(tFlowUV, uv, 0.0); float k = abs(2.0 * fract(uTime / CYC) - 1.0), lf = lodM(3.2 * float(textureSize(tFoamTex, 0).x)); vec2 cs = cycSeed(uTime); if (stay) { fu = vec4(0.0); cs = vec2(0.0); } vec2 q0 = (p - fu.xy) * 3.2 + cs.x * vec2(1.0, 2.7), q1 = (p - fu.zw) * 3.2 + cs.y * vec2(2.3, 1.0), o = vec2(0.0018 * 3.2, 0.0); float b0 = mix(textureLod(tFoamTex, q0, lf).z, textureLod(tFoamTex, q1, lf).z, k), bx = mix(textureLod(tFoamTex, q0 + o, lf).z, textureLod(tFoamTex, q1 + o, lf).z, k), by = mix(textureLod(tFoamTex, q0 + o.yx, lf).z, textureLod(tFoamTex, q1 + o.yx, lf).z, k); bub = b0; gb += vec2(bx - b0, by - b0) * 0.55 * fin; fm.g *= mix(1.0, smoothstep(0.10, 0.55, fm.g + 0.45 * b0), fin); fm.r += (b0 - 0.4) * 0.35 * fin; }
     vec3 nf = normalize(Nw - vec3(gb.x, 0.0, gb.y) * (1.0 - stp) - clamp(sb, -1.2, 1.2)); den = mix(den, cov, stp); low = mix(low, 0.42, stp); float thick = smoothstep(0.30, 0.90, den), fresh = fm.b / max(fm.g, 0.05);
     float wrap = max((dot(nf, uSun) + 0.45) / 1.45, 0.0) * mix(1.0, mix(0.50, 1.10, smoothstep(0.05, 0.60, bub)), gr0), back = pow(max(dot(-V, uSun), 0.0), 2.0); float cav = mix(0.58, 1.0, smoothstep(-0.20, 0.25, fm.r - low * 0.85));
     cav *= mix(1.0, mix(0.70, 1.05, smoothstep(0.05, 0.50, bub)), gr0); vec3 alb = mix(vec3(0.42, 0.455, 0.465), vec3(0.655, 0.665, 0.655), thick * (0.6 + 0.4 * fresh)); alb = mix(alb, AIR_TINT * 0.86, 0.60 * gr0 * smoothstep(0.34, 0.04, bub)); // 粒の間は下の水の色
     fcol = alb * cav * (uSunColor * wrap * mix(textureLod(tBedL, uv, 4.0).x, 1.0, 0.35) * 0.78 + irradiance(normalize(nf + vec3(0.0, 0.3, 0.0))) * mix(bl.y, 1.0, 0.5) + uSunColor * back * 0.10);
     vec3 Hf = normalize(V + uSun); fcol += uSunColor * 0.05 * pow(max(dot(nf, Hf), 0.0), 40.0) + skyL(reflect(-V, nf), 4.0) * 0.05; // 泡の膜の小さな照り
-    op = fm.g * mix(mix(0.66, 0.30, uNet), 0.96, smoothstep(0.12, 0.70, den)) /* まだら: 薄くなるのでなく、粒の数が減って消える */ * mix(0.75, 1.0, cover); if (uScene == 1) { vec2 bs = textureLod(tBedN, uv, 1.0).xy; float st = smoothstep(0.9, 1.8, length(bs)) * smoothstep(0.020, 0.006, h); if (st > 0.01) { vec4 g = DET(vec2(abs(bs.x) > abs(bs.y) ? p.y : p.x, vPos.y * 0.45 + tm * 0.16) * 2.6, 2.6); op *= mix(1.0, smoothstep(0.42, 0.72, 0.5 * g.z + 0.5 * g.w) * 0.9, st); } } op = sat(op); op = op > 0.93 ? 1.0 : op;
+    op = fm.g * mix(mix(0.66, 0.30, uNet), 0.96, max(smoothstep(0.12, 0.70, den), smoothstep(0.4, 0.9, fm.a))) /* 取り残された泡は、まばらになっても透けない。まだら: 薄くなるのでなく、粒の数が減って消える */ * mix(0.75, 1.0, cover); if (uScene == 1) { vec2 bs = textureLod(tBedN, uv, 1.0).xy; float st = smoothstep(0.9, 1.8, length(bs)) * smoothstep(0.020, 0.006, h); if (st > 0.01) { vec4 g = DET(vec2(abs(bs.x) > abs(bs.y) ? p.y : p.x, vPos.y * 0.45 + tm * 0.16) * 2.6, 2.6); op *= mix(1.0, smoothstep(0.42, 0.72, 0.5 * g.z + 0.5 * g.w) * 0.9, st); } } op = sat(op); op = op > 0.93 ? 1.0 : op;
   }
   if (op > 0.99 && uDebug == 0) return fcol; // 厚い泡の下は見えないので計算しない
   // ---- 乾いた面 / 湿った面 ----

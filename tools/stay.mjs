@@ -1,5 +1,5 @@
 // 取り残された泡がその場に留まり、減るだけかを確かめる: node tools/stay.mjs sand|rock 段階 [開始秒 間隔秒 回数]
-// 水が引いた所(地図の a > 0.9 が続く区画)で、泡の模様が何mm動いたかを区画ごとの照合で測る。live = 留める前の模様(比較用)
+// 水が引いた所(地図の a > 0.9 が続く区画)で、泡の模様が何mm動いたかを区画ごとの照合で測る。live = 留める前の模様(比較用)。泡が粒ごとに弾けるようになってからは「動いた割合」でなく「模様そのものが変わった画素」を見る
 import puppeteer from 'puppeteer-core'; import fs from 'node:fs'; const [, , sc = 'sand', lv = 2, t0 = 6.2, dt = 0.2, n = 12] = process.argv;
 const b = await puppeteer.connect({ browserWSEndpoint: fs.readFileSync('shots/ws.txt', 'utf8'), defaultViewport: null }), p = await b.newPage(); setTimeout(async () => { console.log('時間切れ'); await p.close().catch(() => {}); process.exit(2); }, 57000).unref(); p.setDefaultTimeout(56000); p.on('pageerror', (e) => console.log('ERR', e.message));
 try { await p.setViewport({ width: 320, height: 200 }); await p.goto(`http://localhost:${process.env.PORT || 5188}/shot.html?scene=${sc}&level=${lv}&quality=medium`); await p.waitForFunction('window.ready');
