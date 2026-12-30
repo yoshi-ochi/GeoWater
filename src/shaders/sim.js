@@ -83,6 +83,9 @@ void main() {
   u /= 1.0 + uDt * fr;
   // 付着: 保持厚より薄い膜は毛管力で止まる
   u *= smoothstep(uRetain * 0.35, uRetain, h);
+  if (uKs == 0.0 && h < 0.006) { // 岩: 薄い膜の縁は表面張力で留まる。押す力が弱いうちは岩を登らない(寄せる波の速い水は越えていく)
+    vec2 gb = vec2((E.y - E.x) - (W.y - W.x), (NN.y - NN.x) - (S.y - S.x)) * 0.5 * idx; float gl = length(gb), up = dot(u, gb) / max(gl, 1e-4);
+    if (up > 0.0) u -= gb / max(gl, 1e-4) * up * smoothstep(0.25, 0.80, gl) * smoothstep(0.006, 0.002, h) * smoothstep(0.22, 0.08, up); }
   sp = length(u); if (sp > 2.4) u *= 2.4 / sp;
   // 浸透: 乾いた砂ほど速く吸う
   float s = texelFetch(tGround, c, 0).x;
@@ -118,8 +121,8 @@ void main() {
 // 水面を描画解像度に整える。S0 = (傾きx, 傾きz, 水深, 水面高)
 export const SURFACE_FS = COMMON + /* glsl */`
 in vec2 vUv; out vec4 outColor;
-uniform sampler2D tState, tBedN, tRipple, tFlowUV, tFoam, tMap, tRip, tVol, tSedN;
-uniform float uTime, uRipple, uMeniscus;
+uniform sampler2D tState, tBedN, tRipple, tFlowUV, tFoam, tMap, tRip, tVol, tSedN, tPrev;
+uniform float uTime, uRipple, uMeniscus, uKeep; uniform int uScene; // uKeep = 岩の浅い水で、前のコマの水面を残す割合
 ivec2 N;
 vec4 T(ivec2 c) { c.x = clamp(c.x, 0, N.x - 1); c.y = (c.y + N.y) % N.y; return texelFetch(tState, c, 0); }
 vec4 wB(float t) { float t2 = t*t, t3 = t2*t; return vec4(1.0-3.0*t+3.0*t2-t3, 4.0-6.0*t2+3.0*t3, 1.0+3.0*t+3.0*t2-3.0*t3, t3) / 6.0; }
@@ -144,6 +147,7 @@ void main() {
   if (Hs > 1e-6 || jz > 0.01) {
     // 溜まった水は平らな水面として岩と交差させ、薄い膜は底面に沿わせる
     float pool = smoothstep(0.004, 0.014, Hs) * step(1e-3, W); float bs = length(bed.xy);
+    if (uScene == 1) pool = smoothstep(0.003, 0.024, Hs) * smoothstep(0.0, 0.30, W); // 岩: 境目が狭いと、わずかな水位の上下で膜と水たまりが入れ替わり、水が岩を登り降りして見える
     pool *= mix(1.0, smoothstep(0.010, 0.030, Hs), smoothstep(0.9, 1.8, bs)); // 急斜面を流れる水は面に沿わせる
     float eta = E / max(W, 1e-3); vec2 dEta = (dE - eta * dW) / max(W, 1e-3);
     float kw = 1.0 + 1.5 * jz; pool = max(pool, smoothstep(0.0, 0.5, jz)); float stp = max(smoothstep(0.9, 2.2, length(dEta)) * smoothstep(0.012, 0.030, Hs), jz); if (stp > 0.01) { // 急な水面: 格子に斜めの崖が段々にならないよう、広めにならす
@@ -174,8 +178,11 @@ void main() {
     float ft = 0.0085 * (1.0 - vol); sl += ft * vec2(tx, tz) / (2.0 * m * DOM_SIZE); h += ft * t0;
   }
   sl = clamp(sl, -3.0, 3.0);
+  if (uKeep > 0.0) { vec4 q = textureLod(tPrev, vUv, 0.0); float d = max(h, q.z), k = uKeep * smoothstep(0.030, 0.012, d) * smoothstep(0.0060, 0.0020, abs(h - q.z)); h = mix(h, q.z, k); sl = mix(sl, q.xy, k); } // 岩の浅い水: 数mmの細かな揺れだけをならし、大きな動きはそのまま通す
   outColor = vec4(sl, h, bed.z + h);
 }`;
+
+export const COPY_FS = COMMON + /* glsl */`out vec4 outColor; uniform sampler2D tSrc; void main() { outColor = texelFetch(tSrc, ivec2(gl_FragCoord.xy), 0); }`;
 
 // さざ波(重力-表面張力波の分散関係)50cm タイル
 export const RIPPLE_FS = COMMON + NOISE + /* glsl */`

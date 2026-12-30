@@ -7,7 +7,7 @@ import { Orbit, VIEWS, ROCK_VIEWS } from './orbit.js';
  * 画面外では自動停止し、重い端末では解像度を下げて滑らかさを保つ。
  */
 export class GeoWaterElement extends HTMLElement {
-  static observedAttributes = ['scene', 'level', 'view', 'paused', 'sun-azimuth', 'sun-elevation', 'clarity', 'breaker', 'sediment', 'floats', 'foam', 'settle', 'plankton', 'plankton-color', 'river', 'river-color'];
+  static observedAttributes = ['scene', 'level', 'view', 'paused', 'sun-azimuth', 'sun-elevation', 'clarity', 'breaker', 'sediment', 'floats', 'foam', 'settle', 'plankton', 'plankton-color', 'river', 'river-color', 'mesh'];
   connectedCallback() {
     if (this._on) return; this._on = true;
     if (!this.style.display) this.style.display = 'block'; this.style.position ||= 'relative'; this.style.overflow = 'hidden';
@@ -25,6 +25,7 @@ export class GeoWaterElement extends HTMLElement {
       const o = water.opts, sc = this.getAttribute('scene') || 'sand'; if (sc !== water.sceneName) water.setScene(sc); if (n('level', 2) !== o.level) water.setLevel(n('level', 2)); if (n('clarity', 0.6) !== o.clarity) water.setClarity(n('clarity', 0.6)); water.setSediment(n('sediment', 1)); water.setPlankton(n('plankton', 0), this.getAttribute('plankton-color') || 'green'); water.setRiver(n('river', 0), this.getAttribute('river-color') || 'clay'); water.setFoam(this.getAttribute('foam')); water.setSettle(this.getAttribute('settle'));
       const az = n('sun-azimuth', o.sunAzimuth), el = n('sun-elevation', o.sunElevation); if (az !== o.sunAzimuth || el !== o.sunElevation) water.setSun(az, el);
     }
+    water.setMesh(this.getAttribute('mesh')); this.addEventListener('pointermove', this._aim ||= (e) => { const b = this.canvas.getBoundingClientRect(); if (!this.water || this.water.opts.mesh === 'none') return; this.water.meshAt((e.clientX - b.left) / b.width, 1 - (e.clientY - b.top) / b.height); this._cm = null; });
     this.scene3.add(this.water); this.orbit = new Orbit(this.camera, c); this.orbit.floor = (x, z) => (this.camera.position.y < 0.3 ? this.water.groundAt(x, z) : -9); this.setView(VIEWS[this.getAttribute('view')] ? this.getAttribute('view') : 'oblique', true); if (!this.hasAttribute('controls')) c.style.pointerEvents = 'none';
     this.scale = 1; this.speed = 1; this.visible = true; this.stats = { fps: 0, ms: 0 }; this._ft = []; this._last = 0;
     this._ro = new ResizeObserver(() => this.resize()); this._ro.observe(this); this._io = new IntersectionObserver((e) => { this.visible = e[0].isIntersecting; this._last = 0; }); this._io.observe(this); this.resize();
@@ -72,7 +73,7 @@ export class GeoWaterElement extends HTMLElement {
   }
   attributeChangedCallback(k, a, b) {
     if (!this.water || a === b) return; const w = this.water, o = w.opts;
-    if (k === 'scene') w.setScene(b); if (k === 'level') w.setLevel(+b); if (k === 'view' && VIEWS[b]) this.setView(b); if (k === 'sun-azimuth') w.setSun(+b, o.sunElevation); if (k === 'sun-elevation') w.setSun(o.sunAzimuth, +b); if (k === 'clarity') w.setClarity(+b); if (k === 'sediment') w.setSediment(b ?? 1); if (k === 'breaker') w.setBreaker(b); if (k === 'floats') w.setFloats(b); if (k === 'foam') w.setFoam(b); if (k === 'settle') w.setSettle(b); if (k === 'plankton') w.setPlankton(b ?? 0); if (k === 'plankton-color') w.setPlankton(null, b || 'green'); if (k === 'river') w.setRiver(b ?? 0); if (k === 'river-color') w.setRiver(null, b || 'clay');
+    if (k === 'mesh') { w.setMesh(b); this._cm = null; } if (k === 'scene') w.setScene(b); if (k === 'level') w.setLevel(+b); if (k === 'view' && VIEWS[b]) this.setView(b); if (k === 'sun-azimuth') w.setSun(+b, o.sunElevation); if (k === 'sun-elevation') w.setSun(o.sunAzimuth, +b); if (k === 'clarity') w.setClarity(+b); if (k === 'sediment') w.setSediment(b ?? 1); if (k === 'breaker') w.setBreaker(b); if (k === 'floats') w.setFloats(b); if (k === 'foam') w.setFoam(b); if (k === 'settle') w.setSettle(b); if (k === 'plankton') w.setPlankton(b ?? 0); if (k === 'plankton-color') w.setPlankton(null, b || 'green'); if (k === 'river') w.setRiver(b ?? 0); if (k === 'river-color') w.setRiver(null, b || 'clay');
   }
   disconnectedCallback() { cancelAnimationFrame(this._raf); this._ro?.disconnect(); this._io?.disconnect(); this.orbit?.dispose(); this.water?.dispose(); this.renderer?.dispose(); this.water = null; this.replaceChildren(); this._on = false; }
 }

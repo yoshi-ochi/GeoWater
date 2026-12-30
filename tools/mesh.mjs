@@ -1,0 +1,8 @@
+// 網目とカーソルの切り替えを写す: node tools/mesh.mjs → shots/mesh.png。実際にマウスを動かして境目が付いてくるかも見る
+import puppeteer from 'puppeteer-core'; import fs from 'node:fs'; import sharp from 'sharp';
+const b = await puppeteer.connect({ browserWSEndpoint: fs.readFileSync('shots/ws.txt', 'utf8'), defaultViewport: null }), p = await b.newPage(); setTimeout(async () => { console.log('時間切れ'); await p.close().catch(() => {}); process.exit(2); }, 85000).unref(); p.setDefaultTimeout(80000);
+p.on('console', (m) => { if (['error', 'warn', 'warning'].includes(m.type())) console.log(m.type(), m.text().slice(0, 900)); }); p.on('pageerror', (e) => console.log('ERR', e.message));
+try { await p.setViewport({ width: 720, height: 460 }); await p.goto('http://localhost:5188/shot.html?scene=rock&level=2', { waitUntil: 'domcontentloaded' }); await p.waitForFunction('window.ready'); await p.evaluate(() => { w.setView('close', true); w.advance(5); }); const T = [];
+  for (const [mode, x, y, view] of [['split', 360, 230, 'close'], ['lens', 470, 260, 'close'], ['split', 300, 230, 'oblique'], ['split', 360, 230, 'under']]) { await p.evaluate((m, v) => { w.setAttribute('mesh', m); w.setView(v, true); }, mode, view); await p.mouse.move(x - 5, y); await p.mouse.move(x, y); console.log(mode, view, await p.evaluate(() => { w.water._compose(); w.draw(); return w.water._mesh.value.toArray().map((v) => +v.toFixed(3)).join(' '); })); T.push(await p.screenshot()); }
+  await sharp({ create: { width: 1440, height: 920, channels: 3, background: '#222' } }).composite(T.map((input, i) => ({ input, left: i % 2 * 720, top: (i >> 1) * 460 }))).png().toFile('shots/mesh.png'); console.log('ok');
+} finally { await p.close(); b.disconnect(); }

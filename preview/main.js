@@ -1,7 +1,7 @@
 import { VIEWS, BREAKERS, PLANKTON, RIVER, amount, swatch } from '../src/index.js';
 const $ = (id) => document.getElementById(id), w = $('water'), q = new URLSearchParams(location.search);
 if (!q.has('floats')) w.setAttribute('floats', 'both');
-for (const k of ['scene', 'level', 'view', 'quality', 'seed', 'breaker', 'floats', 'foam', 'settle', 'plankton', 'plankton-color', 'river', 'river-color']) if (q.has(k)) w.setAttribute(k, q.get(k));
+for (const k of ['scene', 'level', 'view', 'quality', 'seed', 'breaker', 'floats', 'foam', 'settle', 'plankton', 'plankton-color', 'river', 'river-color', 'mesh']) if (q.has(k)) w.setAttribute(k, q.get(k));
 w.addEventListener('geowater-error', () => { $('loading').hidden = true; });
 await w.ready; $('loading').hidden = true;
 const water = w.water;
@@ -27,6 +27,7 @@ group($('foam'), [['half', '半々'], ['bubble', '気泡'], ['cream', 'クリー
   see(); if (water.opts.plankton || water.opts.river || innerHeight > 1000) $('murk').open = true; }
 const el = range('el', water.opts.sunElevation, (v) => water.setSun(water.opts.sunAzimuth, v)); const az = range('az', water.opts.sunAzimuth, (v) => water.setSun(v, water.opts.sunElevation));
 range('clarity', water.opts.clarity, (v) => water.setClarity(v), (x) => Math.round(x * 100) + '%'); range('visc', 0, (v) => water.setViscosity(10 ** v), (x) => (10 ** x).toFixed(x < 1 ? 1 : 0) + '倍'); range('sediment', water.opts.sediment, (v) => water.setSediment(v), (x) => x.toFixed(2)); range('speed', 1, (v) => { w.speed = v; }, (x) => x.toFixed(2));
+group($('mesh'), [['none', 'なし'], ['split', '左右'], ['lens', '丸窓'], ['all', '全体']], water.opts.mesh, (v) => w.setAttribute('mesh', v));
 $('debug').onchange = (e) => water.setDebug(+e.target.value); $('walls').onchange = (e) => water.setWalls(e.target.checked); $('reset').onclick = () => water.reset();
 $('play').onclick = () => { const p = w.toggleAttribute('paused'); $('play').textContent = p ? '再生' : '一時停止'; $('play').setAttribute('aria-pressed', p); };
 w.addEventListener('geowater-stats', (e) => { $('fps').textContent = Math.round(e.detail.fps) + ' fps'; });

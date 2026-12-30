@@ -390,9 +390,15 @@ void main() {
 export const COMPOSE_VS = COMMON + /* glsl */`
 in vec3 position; out vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 export const COMPOSE_FS = COMMON + /* glsl */`
-in vec2 vUv; out vec4 outColor; uniform sampler2D tShade, tPos, tSpr, tFVol; uniform mat4 uMVP; uniform vec3 uGradeLow, uGradeHigh; uniform float uExposure;
+in vec2 vUv; out vec4 outColor; uniform sampler2D tShade, tPos, tSpr, tFVol; uniform mat4 uMVP; uniform vec3 uGradeLow, uGradeHigh; uniform float uExposure; uniform vec4 uMesh; uniform vec2 uCell; // uMesh: xy = カーソル(画面の割合), z = 丸窓の半径(高さの割合), w = 0 なし / 1 左右 / 2 丸窓 / 3 全体。uCell = 網目の1目[m]
 ` + GRADE + /* glsl */`
 float L(vec4 c) { return dot(c.rgb, vec3(0.299, 0.587, 0.114)) + c.a * 0.4; }
+// 網目: 描画に使う三角形と同じ目。1目が 8 画素より細かくなる遠くでは、2倍ずつ粗い目へなめらかに移す
+float wires(vec2 g) {
+  vec2 fw = max(fwidth(g), 1e-5); float l = log2(max(max(fw.x, fw.y) * 8.0, 1.0)), k = exp2(floor(l)), o = 0.0;
+  for (int i = 0; i < 2; i++) { vec2 q = g / k, f = fw / k; vec3 a = abs(fract(vec3(q, q.x + q.y) + 0.5) - 0.5) / vec3(f, f.x + f.y); o = max(o, smoothstep(1.2, 0.3, min(a.x, min(a.y, a.z))) * (i == 0 ? 1.0 - fract(l) : 1.0)); k *= 2.0; }
+  return o;
+}
 void main() {
   vec2 r = 1.0 / vec2(textureSize(tShade, 0)); vec4 m = textureLod(tShade, vUv, 0.0);
   vec4 nw = textureLod(tShade, vUv + r * vec2(-0.5, -0.5), 0.0), ne = textureLod(tShade, vUv + r * vec2(0.5, -0.5), 0.0), sw = textureLod(tShade, vUv + r * vec2(-0.5, 0.5), 0.0), se = textureLod(tShade, vUv + r * vec2(0.5, 0.5), 0.0);
@@ -409,6 +415,20 @@ void main() {
   if (col.a < 0.004) discard;
   vec4 P = textureLod(tPos, vUv, 0.0); if (P.w < 0.5) { vec2 o = r; for (int i = 0; i < 4; i++) { vec4 Q = textureLod(tPos, vUv + o * vec2(i < 2 ? (i == 0 ? 1 : -1) : 0, i < 2 ? 0 : (i == 2 ? 1 : -1)), 0.0); if (Q.w > 0.5) P = Q; } }
   vec4 q = uMVP * vec4(P.xyz, 1.0); gl_FragDepth = P.w > 0.5 ? clamp(q.z / q.w * 0.5 + 0.5, 0.0, 1.0) : 1.0;
+  if (uMesh.w > 0.5) { // カーソルを境に、完成画と網目を入れ替える
+    vec2 dl = (vUv - uMesh.xy) / r; float e = uMesh.w > 2.5 ? 1e4 : uMesh.w > 1.5 ? uMesh.z / r.y - length(dl) : -dl.x; // 境目までの画素数。正の側が網目
+    vec3 fn = abs(cross(dFdx(P.xyz), dFdy(P.xyz))); bool top = P.w < 1.5 || P.w > 8.5 || (fn.y > fn.x && fn.y > fn.z);
+    float ln = wires(top ? P.xz / uCell : (fn.x > fn.z ? P.zy : P.xy) / uCell.y) * step(P.w, 10.5) * step(0.5, P.w);
+    vec3 net = mix(col.rgb * 0.42 + vec3(0.040, 0.060, 0.080) * col.a, mix(vec3(0.24, 0.52, 0.62), vec3(0.72, 0.90, 0.78), smoothstep(-0.12, 0.14, P.y)) * col.a, ln * 0.9);
+    col.rgb = mix(col.rgb, net, smoothstep(-0.5, 0.5, e)); col.rgb = mix(col.rgb, vec3(0.86, 0.80, 0.62) * col.a, 0.8 * smoothstep(1.6, 0.6, abs(e)));
+  }
+  if (uMesh.w > 0.5) { // カーソルを境に、完成画と網目を入れ替える
+    vec2 dl = (vUv - uMesh.xy) / r; float e = uMesh.w > 2.5 ? 1e4 : uMesh.w > 1.5 ? uMesh.z / r.y - length(dl) : -dl.x; // 境目までの画素数。正の側が網目
+    vec3 fn = abs(cross(dFdx(P.xyz), dFdy(P.xyz))); bool top = P.w < 1.5 || P.w > 8.5 || (fn.y > fn.x && fn.y > fn.z);
+    float ln = wires(top ? (P.xz + 1.0) / uCell : (fn.x > fn.z ? P.zy : P.xy) / uCell.y) * step(P.w, 10.5) * step(0.5, P.w);
+    vec3 net = mix(col.rgb * 0.42 + vec3(0.040, 0.060, 0.080) * col.a, mix(vec3(0.24, 0.52, 0.62), vec3(0.72, 0.90, 0.78), smoothstep(-0.12, 0.14, P.y)) * col.a, ln * 0.9);
+    col.rgb = mix(col.rgb, net, smoothstep(-0.5, 0.5, e)); col.rgb = mix(col.rgb, vec3(0.86, 0.80, 0.62) * col.a, 0.8 * smoothstep(1.6, 0.6, abs(e)));
+  }
   outColor = vec4(clamp(col.rgb, uGradeLow * col.a, uGradeHigh * col.a), col.a); // 強調しても階調の範囲を出さない
 }`;
 
