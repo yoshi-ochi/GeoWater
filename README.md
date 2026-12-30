@@ -91,6 +91,7 @@ node tools/foamcost.mjs sand 2 close   # 泡の質感の新旧で GPU 時間を�
 node tools/front2.mjs sand 3 2.8 3.7   # 波の前面の断面(水面の高さ・流速・泡の厚み)
 node tools/adapt.mjs
 node tools/stay.mjs sand 2         # 取り残された泡の模様が何mm動いたか(rock 3 5.0 なら岩礁・荒波を5秒から)
+node tools/stayfade.mjs sand 2     # 取り残された泡の減り方の曲線(rock 3 4.6 なら岩礁・荒波)
 node tools/stayview.mjs sand 2     # 同じことを最終の画面で確かめる(同じ場所の明るさの変わり方)
 node tools/pop.mjs sand 2 4.4      # 泡の模様が急に切り替わっていないか(続く2コマの差)
 node tools/xt.mjs 名前 sand 2 2.7 4.9  # 波と泡の動きのずれ(位置×時間の図 → shots/名前.jpg)

@@ -39,15 +39,19 @@ vec2 laceNet(vec2 q, float t, float lod) {
 }
 `;
 // 取り残された泡: 水に乗った泡(tLive)を写し続け、水が引いた所では写すのをやめて地面に留める。留めた泡は動かず、気泡の数を減らして消える。a = 取り残された度合い
+// 減り方: 前半は緩やかで、後半に一気に減る。1割ほどの場所は倍の時間残る。そのために、取り残された瞬間の量と、寿命のどこまで来たか(outAge)を覚えておく
 export const STAY_FS = COMMON + NOISE + /* glsl */`
-in vec2 vUv; out vec4 outColor; uniform sampler2D tLive, tStay, tState, tFoamTex, tBedN; uniform float uDt, uNet; uniform int uFrame;` + RAFT_FN + NET_FN + /* glsl */`
+#define STAY_T 1.8 // 大半が消えるまで[秒]
+in vec2 vUv; layout(location=0) out vec4 outColor; layout(location=1) out vec4 outAge; uniform sampler2D tLive, tStay, tAge, tState, tFoamTex, tBedN; uniform float uDt, uNet; uniform int uFrame;` + RAFT_FN + NET_FN + /* glsl */`
 void main() {
-  vec4 s = texture(tState, vUv), N = texelFetch(tLive, ivec2(gl_FragCoord.xy), 0), S = texelFetch(tStay, ivec2(gl_FragCoord.xy), 0); float k = stickOf(s.x, s.yz / max(s.x, 5e-4)); if (k <= 0.0 || S.g + N.g < 0.004) { outColor = vec4(N.rgb, k); return; }
+  vec4 s = texture(tState, vUv), N = texelFetch(tLive, ivec2(gl_FragCoord.xy), 0), S = texelFetch(tStay, ivec2(gl_FragCoord.xy), 0); float k = stickOf(s.x, s.yz / max(s.x, 5e-4)); if (k <= 0.0 || S.g + N.g < 0.004) { outColor = vec4(N.rgb, k); outAge = vec4(N.g, 0.0, 0.0, 1.0); return; }
   vec2 p = toWorld(vUv); { // 動く泡を後退する水際で1列ずつ写すと、模様が沖の向きへ引き伸ばされる。写すのは大まかな量だけにし、模様は地面に固定したものから作る
     float lo = textureLod(tLive, vUv, 3.6).g; float t = min(lo * 0.92, 0.85); vec2 c = uNet > 0.5 ? laceNet(p + 7.3, t, 0.7) : laceRaft(p + 7.3, t, 0.0, 0.7); c *= smoothstep(0.02, 0.25, lo); N.rgb = mix(N.rgb, vec3(c.y, c.x, c.x * 0.3), smoothstep(0.0, 0.5, k)); }
-  float n = 0.34 * textureLod(tFoamTex, p * 0.8 + 0.3, 3.0).w + 0.38 * textureLod(tFoamTex, p.yx * 2.7 + 0.1, 2.0).w + 0.28 * smoothstep(0.1, 0.9, textureLod(tFoamTex, p * 1.9 + 0.6, 2.0).x), st = smoothstep(0.8, 1.8, length(textureLod(tBedN, vUv, 2.0).xy)); // 消える速さは場所ごとに違う。切り立つ面では早い
-  float g = max(S.g - uDt * k * mix(0.18, 1.05, smoothstep(0.34, 0.64, n)) * (1.0 + 2.5 * st), 0.0); vec3 D = S.rgb * (S.g > 0.0 ? g / S.g : 0.0); D.g = g;
-  outColor = vec4(mix(D, N.rgb, sq(1.0 - k)) + (hash3(ivec2(gl_FragCoord.xy), uFrame).x - 0.5) / 255.0 * step(1e-5, uDt) * step(0.004, S.g), k); // 8ビットの丸めで減り方が止まらないよう、揺らぎを足す
+  float n = 0.45 * textureLod(tFoamTex, p * 0.8 + 0.3, 3.0).w + 0.55 * textureLod(tFoamTex, p.yx * 2.7 + 0.1, 2.0).w, n2 = 0.5 * textureLod(tFoamTex, p * 1.3 + 0.7, 2.5).w + 0.5 * textureLod(tFoamTex, p.yx * 3.1 + 0.4, 2.0).w, st = smoothstep(0.8, 1.8, length(textureLod(tBedN, vUv, 2.0).xy));
+  float life = STAY_T * mix(0.80, 1.02, smoothstep(0.30, 0.70, n)) * (1.0 + smoothstep(0.655, 0.69, n2)) / (1.0 + 0.9 * st); // 寿命は場所ごとに少し違い、1割ほどは倍。切り立つ面では早い
+  float w = sq(1.0 - k); vec2 A = texelFetch(tAge, ivec2(gl_FragCoord.xy), 0).xy; A = vec2(mix(A.x, N.g, w), A.y * (1.0 - w) + uDt * k / life); // 水に浸かっている間は今の泡に合わせ続け、時計も進めない
+  float g = A.x * (1.0 - min(A.y * A.y * A.y, 1.0)), hue = S.g > 0.0 ? S.r / S.g : 0.0; vec3 D = S.g > 0.02 ? vec3(hue * g, g, S.b / S.g * g) : vec3(g * 0.6, g, g * 0.3);
+  outColor = vec4(mix(D, N.rgb, w), k); outAge = vec4(A, 0.0, 1.0);
 }`;
 
 // P = (x, z, 向き, 残り 1→0), V = (乱数, 半径, 経過[秒], 現れるのにかける時間[秒])
