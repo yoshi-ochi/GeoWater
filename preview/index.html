@@ -10,6 +10,7 @@
 <p id="loading" role="status">水面を準備しています</p>
 <nav id="views" aria-label="視点"></nav>
 <section id="panel" aria-label="設定">
+  <div id="panel-body">
   <div class="row" id="scene" role="group" aria-label="基質"></div>
   <div class="row" id="level" role="group" aria-label="波の強さ"></div>
   <div class="row" id="breaker" role="group" aria-label="砕け方"></div>
@@ -41,8 +42,13 @@
     <label class="sel">表示 <select id="debug"><option value="0">完成画</option><option value="1">水深</option><option value="2">基質の含水</option><option value="3">泡と気泡</option><option value="4">水面の傾き</option><option value="7">泡の厚み</option><option value="5">格子(ワイヤーフレーム)</option><option value="6">砂の濁りと堆積</option></select></label>
     <label class="chk"><input type="checkbox" id="walls" checked> 断面を表示</label>
   </details>
-  <div class="row foot"><button id="play" aria-pressed="false">一時停止</button><button id="reset">最初から</button><span id="fps" aria-live="off"></span></div>
+  </div>
+  <div class="row foot"><button id="fold" aria-expanded="true" aria-controls="panel-body">設定</button><button id="play" aria-pressed="false">一時停止</button><button id="reset">最初から</button><span id="fps" aria-live="off"></span></div>
 </section>
+<script>
+  // 設定の折り畳み。小さな画面では水面が隠れないよう、最初は畳んでおく
+  { const b = document.getElementById('fold'), p = document.getElementById('panel-body'), set = (open) => { p.hidden = !open; b.setAttribute('aria-expanded', open); }; b.onclick = () => set(p.hidden); set(!matchMedia('(max-width:560px),(max-height:500px)').matches); }
+</script>
 <script type="module" src="./main.js"></script>
 </body>
 </html>
