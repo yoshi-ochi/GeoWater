@@ -142,7 +142,7 @@ vec2 beads(vec2 q, float cs, int sd, float p, mat2 M) {
 
 // 取り残された泡が弾ける時期(NOISE が要る)。地図(lace.js)と画面(render.js)で同じ泡を指す
 export const POP_FN = /* glsl */`
-#define POP_C 0.0046 // 泡1つの差し渡し[m]
+#define POP_C 0.0030 // 泡1つの差し渡し[m]
 #define POP_T 0.10   // 弾けきるまで[秒]
 // 弾ける時期(寿命のどこか)。隣どうしが続けて弾けるよう、2cmほどのまとまりでも揃える。どちらも一様乱数なので、全体の減り方は 1 - 経過^3 のまま
 float popAt(ivec2 id, float r) { float x = 0.6 * r + 0.4 * hash3(ivec2(floor((vec2(id) + r) * POP_C / 0.021)), 41).x, y = 1.0 - x; x = x < 0.4 ? x * x / 0.48 : y < 0.4 ? 1.0 - y * y / 0.48 : (x - 0.2) / 0.6; return pow(x, 1.0 / 3.0); }

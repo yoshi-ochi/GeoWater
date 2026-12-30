@@ -47,7 +47,7 @@ in vec2 vUv; layout(location=0) out vec4 outColor; layout(location=1) out vec4 o
 float specks(vec2 p, float u, float life) {
   vec2 q = p / POP_C; ivec2 c = ivec2(floor(q)); vec2 f = q - vec2(c); float m = 0.0;
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { ivec2 o = ivec2(i, j); vec3 h = hash3(c + o, 23); if (h.y < 0.45) continue; float e = (u - popAt(c + o, h.z)) * life / 0.16; if (e <= 0.0 || e >= 1.0) continue;
-    float a = 6.2832 * fract(h.x * 7.13 + h.y * 3.7); vec2 v = vec2(o) + 0.5 + (h.xy - 0.5) * 0.8 - f + vec2(cos(a), sin(a)) * (0.35 + 0.65 * sqrt(e)); m = max(m, smoothstep(0.30, 0.12, length(v)) * (1.0 - e * e)); }
+    float a = 6.2832 * fract(h.x * 7.13 + h.y * 3.7); vec2 v = vec2(o) + 0.5 + (h.xy - 0.5) * 0.8 - f + vec2(cos(a), sin(a)) * (0.35 + 0.65 * sqrt(e)); m = max(m, smoothstep(0.42, 0.18, length(v)) * (1.0 - e * e)); }
   return m;
 }
 void main() {
