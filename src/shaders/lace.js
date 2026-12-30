@@ -48,7 +48,16 @@ export const PATCH_DENS_FS = COMMON + /* glsl */`in vec2 vQ; flat in vec4 vI; ou
 export const PATCH_PICK_FS = COMMON + /* glsl */`in vec2 vQ; flat in vec4 vI; out vec4 outColor; uniform sampler2D tP0, tP1; uniform int uK;
 void main() { float s = (vI.x - length(vQ)) * vI.z; if (s <= 0.0) discard; ivec2 c = ivec2(gl_FragCoord.xy); if (uK > 0 && abs(texelFetch(tP0, c, 0).x - vI.y) < 0.5) discard; if (uK > 1 && abs(texelFetch(tP1, c, 0).x - vI.y) < 0.5) discard; gl_FragDepth = 1.0 - s; outColor = vec4(vI.y, s, 0.0, 1.0); }`;
 // 網目。t = 泡の量(1 = 一面の泡, 0 = なし)。大きな穴の壁の中に、小さな穴が開く
-export const LACE_MAP_FS = COMMON + /* glsl */`in vec2 vUv; out vec4 outColor; uniform sampler2D tPos, tVel, tP0, tP1, tP2, tLaceA, tFoamTex, tVol;
+export const LACE_MAP_FS = COMMON + /* glsl */`in vec2 vUv; out vec4 outColor; uniform sampler2D tPos, tVel, tP0, tP1, tP2, tLaceA, tFoamTex, tVol, tState; uniform float uNet;
+// まだら: 穴は場所ごとに違う時期に開き、かたまりが島にちぎれて消える(壁だけが網の形で残らない)。dry = 砂の上に取り残された度合い
+// ここでは大まかな濃さだけを描く。気泡の一粒ずつは地図の1マス(約1.6mm)では潰れるので、SHADE_FS が濃さに応じた数だけ描く
+vec2 laceRaft(vec2 q, float t, float dry, float lod) {
+  vec4 a = textureLod(tFoamTex, q * 1.15, lod + 0.8), b = textureLod(tFoamTex, q.yx * 2.5 + 0.37, lod + 1.6); float n = 0.62 * textureLod(tFoamTex, q * 0.9 + 0.13, 2.0).w + 0.38 * textureLod(tFoamTex, q.yx * 2.9 + 0.71, lod + 1.8).w;
+  float tl = mix(-0.40, 1.20, t) + 1.7 * (n - 0.5), e = b.w - 0.5; // tl = その場所の泡の残り。低い所は壁も残さず消える
+  float c = smoothstep(tl + 0.20, tl - 0.14, a.x * 0.9 + 0.35 * e) * (1.0 - 0.9 * smoothstep(tl + 0.10, tl + 0.45, b.x * (0.45 + 1.1 * b.w) + 0.5 * (a.w - 0.5)) * smoothstep(0.50, 0.68, a.w)) * smoothstep(0.0, 0.36, tl + 0.6 * e);
+  c = max(c, 0.36 * smoothstep(-0.50, 0.10, tl + 1.2 * e) * smoothstep(0.40, 0.62, a.w + 0.4 * e) * smoothstep(0.03, 0.12, t)); // 島のまわりに散る粒
+  c *= 1.0 - 0.86 * dry * smoothstep(0.62, 0.16, t + 0.7 * (n - 0.5) + 0.5 * e); return vec2(c, c * (0.30 + 0.40 * b.w)); // 砂の上: 気泡が割れて数が減る
+}
 vec2 laceNet(vec2 q, float t, float lod) {
   vec4 a = textureLod(tFoamTex, q * 1.15, lod), b = textureLod(tFoamTex, q.yx * 2.5 + 0.37, lod + 1.1); float tb = mix(0.02, 0.98, t), ts = mix(0.05, 0.95, t * t * 0.7 + 0.3 * t), tf = mix(0.30, 1.05, t);
   float bub = textureLod(tFoamTex, q * 3.3, max(lod, 0.6)).z, c = smoothstep(tb + 0.07, tb - 0.05, a.x) * (1.0 - smoothstep(ts, ts + 0.14, b.x)) * (1.0 - 0.75 * smoothstep(tf, tf + 0.2, b.y)); // bub = 壁を作る細かな気泡
@@ -61,5 +70,5 @@ vec4 patchAt(sampler2D t) { // (模様の座標, 縁までの近さ, 占める�
 void main() {
   outColor = vec4(0.0, 0.0, 0.0, 1.0); float A = textureLod(tLaceA, vUv, 0.0).x; if (A < 0.03) return; vec2 vo = textureLod(tVol, vUv, 0.0).xy; if (vo.x > 0.016) { outColor = vec4(0.62, 1.0, 0.5 * vo.y, 1.0); return; } /* 厚い泡の殻に隠れる所は網を計算しない */ vec4 a = patchAt(tP0); if (a.z <= 0.0) return; vec4 b = patchAt(tP1); float s3 = textureLod(tP2, vUv, 0.0).y, n = 0.42 * (textureLod(tFoamTex, toWorld(vUv) * 0.9, 4.5).w - 0.5);
   vec2 t = A * smoothstep(vec2(0.0), vec2(0.34), vec2(a.z, b.z) - n) * smoothstep(vec2(0.0), vec2(0.035), vec2(a.w, b.w) - s3) * smoothstep(vec2(0.0), vec2(0.05), vec2(a.z, b.z)), g = smoothstep(vec2(0.02), vec2(0.09), t), l = vec2(0.0); // 縁は濃さを下げて消すのでなく、壁を細らせてちぎる
-  if (g.x > 0.0) l = laceNet(a.xy, t.x, 0.7) * g.x; if (g.y > 0.0) l = max(l, laceNet(b.xy, t.y, 0.7) * g.y); if (l.x < 0.01) return; outColor = vec4(l.y, l.x, l.x * 0.5 * vo.y, 1.0);
+  float dry = smoothstep(2.0e-3, 2.0e-4, textureLod(tState, vUv, 0.0).x); if (g.x > 0.0) l = (uNet > 0.5 ? laceNet(a.xy, t.x, 0.7) : laceRaft(a.xy, t.x, dry, 0.7)) * g.x; if (g.y > 0.0) l = max(l, (uNet > 0.5 ? laceNet(b.xy, t.y, 0.7) : laceRaft(b.xy, t.y, dry, 0.7)) * g.y); if (l.x < 0.01) return; outColor = vec4(l.y, l.x, l.x * 0.5 * vo.y, 1.0);
 }`;
