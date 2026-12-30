@@ -118,6 +118,13 @@ float airBig(vec3 A, float dz, float h) { float w = airStir(A, h); return w * ex
 float airThin(float dz) { return 1.0 / (1.0 + sq(dz / 0.055)); }
 float airAt(vec3 A, float dz, float h) { float d = clamp(A.z, 0.006, max(h, 0.006)), z = dz / d, y = dz / max(h, 0.006); return (A.x * 1.45 * exp(-1.4 * z * z) + A.y * sat(0.30 + 1.1 * A.y) * 1.25 * exp(-0.7 * z)) / d * airThin(dz) * smoothstep(1.25, 0.80, y); }
 `;
+// ---- 砕けた波の下の3次元の格子(plume.js)。12 層を 4×3 枚のタイルに並べた1枚の絵として持つ。s = 底から水面までの割合 ----
+export const PLUME_FN = /* glsl */`
+const ivec3 PN = ivec3(160, 128, 12); const vec2 PT = vec2(164.0, 132.0), PS = vec2(656.0, 396.0);
+vec2 plXY(vec2 uv) { return vec2(clamp(uv.x * float(PN.x), 0.5, float(PN.x) - 0.5), fract(uv.y) * float(PN.y)) + 2.0; }
+vec4 plSlice(sampler2D t, vec2 p, float l) { return textureLod(t, (p + vec2(mod(l, 4.0), floor(l / 4.0)) * PT) / PS, 0.0); }
+vec4 plume(sampler2D t, vec2 uv, float s) { float l = clamp(s * float(PN.z) - 0.5, 0.0, float(PN.z - 1)), l0 = min(floor(l), float(PN.z - 2)); vec2 p = plXY(uv); return mix(plSlice(t, p, l0), plSlice(t, p, l0 + 1.0), l - l0); }
+`;
 // 並んだ気泡(NOISE と gPx が要る)。cs = 升目の大きさ[m], p = 気泡のある割合。x = 覆う割合, y = 明るさ(縁が銀色で、光の点が1つ)。粒が画素より小さい遠目でも、面を白く塗らない
 export const BEADS_FN = /* glsl */`
 // 粒の模様を運ぶ速さ。前後 9cm でならし、速さが急に変わる所では運ぶ量を抑えて、粒が引き伸ばされないようにする

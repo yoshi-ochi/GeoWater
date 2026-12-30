@@ -1,4 +1,4 @@
-import { COMMON, NOISE, AIR_FN, BEADS_FN } from './common.js';
+import { COMMON, NOISE, AIR_FN, BEADS_FN, PLUME_FN } from './common.js';
 import { BREAKER_FN, BREAKER_SURF } from './breaker.js';
 import { KIND, PT } from './white.js';
 
@@ -319,8 +319,8 @@ void main() {
   vec3 v = uCam - P.xyz; float dist = length(v); gPx = dist * uPixel / sqrt(clamp(abs(v.y / dist), 0.12, 1.0));
   outColor = vec4(grade(shadeSurface(P.xyz, p0, nvar, cw < 0.01 ? 0.0 : cw, cn, vec2(fract(Q.w) / 0.98, floor(Q.w) * 0.001))), 1.0);
 }`;
-export const SHADE_WALL_FS = COMMON + NOISE + SCENE_FN + AIR_FN + BEADS_FN + /* glsl */`
-in vec2 vUv; out vec4 outColor; uniform sampler2D tPos, tLaceA; uniform highp sampler3D tNoise3; uniform float uPixel;
+export const SHADE_WALL_FS = COMMON + NOISE + SCENE_FN + PLUME_FN + /* glsl */`
+in vec2 vUv; out vec4 outColor; uniform sampler2D tPos, tPlA; uniform highp sampler3D tNoise3; uniform float uPixel;
 // 浮いた砂の縦の分布。底ほど濃く、かき混ぜが強いほど上まで届く(平均が 1)
 float wallProf(float us, float z) { float r = min(0.13 / (0.4 * us + 1e-3), 12.0); return r * exp(-r * sat(z)) / (1.0 - exp(-r)); }
 vec3 shadeWall(vec3 vPos, vec3 vN, bool curl) {
@@ -336,12 +336,9 @@ vec3 shadeWall(vec3 vPos, vec3 vN, bool curl) {
     if (esc) under = mix(uScatter * 1.5 + 0.10, vec3(0.42, 0.52, 0.53), 0.5) * amb * 0.62;
     vec3 T = exp(-uAbsorb * path * 1.0); col = under * T + uScatter * amb * (1.0 - T);
     col = mix(col, (uScene == 0 ? vec3(0.455, 0.352, 0.222) : vec3(0.315, 0.275, 0.205)) * amb * 0.8, (1.0 - exp(-textureLod(tSedN, uv, 0.0).w * min(path, 0.10) / max(s.z, 0.012) * wallProf(textureLod(tSed, uv, 0.0).w, (vPos.y - b) / max(s.z, 1e-3)))) * 0.88);
-    { vec3 A = textureLod(tLaceA, uv, 0.0).yzw; float dz = max(s.w - vPos.y, 0.0), am = sat(0.55 * (A.x + A.y)); if (am > 0.01) { // 断面に見える気泡の雲と、その中の粒
-      const float CY = 0.42; vec4 K = textureLod(tFoamK, uv, 0.0); float q1 = fract(uTime / 1.1), q2 = fract(uTime / 1.1 + 0.5), k = smoothstep(0.0, 1.0, abs(2.0 * q1 - 1.0)), p1 = fract(uTime / CY), p2 = fract(uTime / CY + 0.5), wk = smoothstep(0.15, 0.85, 1.0 - abs(2.0 * p1 - 1.0)); vec3 up = vec3(0.0, uTime * 0.03, 0.0); vec2 bf = beadFlow(uv); vec3 v = vec3(bf.x, 0.05, bf.y) * CY;
-      vec2 n = mix(textureLod(tNoise3, (vPos - up - vec3(K.z, 0.0, K.w) * 1.1 * (q1 - 0.5)).yzx * 6.0 + vPos.x * 1.7 + 0.37 * floor(uTime / 1.1), 0.0).rg, textureLod(tNoise3, (vPos - up - vec3(K.z, 0.0, K.w) * 1.1 * (q2 - 0.5)) * 7.0 + 0.61 * floor(uTime / 1.1 + 0.5), 0.0).rg, k);
-      float c0 = mix(0.55, -0.15, sqrt(am)), tau = airAt(A, dz, s.z) * min(path, 0.045) * smoothstep(c0, c0 + 0.6, 0.8 * n.x + 0.2 * n.y), den = 0.0; vec2 bs = vec2(0.0); vec2 vq = vec2(abs(vN.x) > 0.5 ? v.z : v.x, v.y); int c1 = int(mod(floor(uTime / CY), 64.0)) * 5, c2 = int(mod(floor(uTime / CY + 0.5), 64.0)) * 5 + 900; float big = airBig(A, dz, s.z), pd = (1.0 - exp(-0.9 * (A.x + A.y))) * airThin(dz) * smoothstep(c0 - 0.1, c0 + 0.4, 0.8 * n.x + 0.2 * n.y); for (int i = 0; i < 4; i++) { float cs = i == 0 ? 0.0078 : i == 1 ? 0.0043 : i == 2 ? 0.0023 : 0.0013, pr = pd * (i == 0 ? 0.60 * smoothstep(0.30, 0.85, big) : i == 1 ? 0.75 * smoothstep(0.08, 0.50, big) : i == 2 ? 0.85 * mix(0.22, 1.0, smoothstep(0.0, 0.30, big)) : 0.90); if (pr < 0.01) continue; // 断面の気泡。深い所や沖では細かい層だけが残る
-      vec2 a = beads(q - vq * (p1 - 0.5), cs, c1 + i, pr), b2 = beads(q - vq * (p2 - 0.5), cs, c2 + i, pr); float x = max(a.x * smoothstep(0.0, 0.4, wk), b2.x * smoothstep(1.0, 0.6, wk)) ; bs += vec2(x, x * (a.x * wk > b2.x * (1.0 - wk) ? a.y : b2.y)); } bs.y /= max(bs.x, 1e-3); den = min(bs.x, 1.0);
-      col = mix(col, AIR_TINT * amb * 0.84 * exp(-uAbsorb * (0.02 + 1.8 * dz)), 1.0 - exp(-tau * 0.8)); col = mix(col, AIR_WHITE * amb * 0.80 * bs.y * exp(-uAbsorb * dz), den * 0.85); } }
+    { float dz = max(s.w - vPos.y, 0.0); vec2 pc = plume(tPlA, uv, 1.0 - dz / max(s.z, 0.004)).xy; float cn = pc.x + pc.y; vec4 gr = texelFetch(tGrain, ivec2(gl_FragCoord.xy), 0); // 断面に見える気泡の雲。濃さは渦に運ばれた3次元の計算から読む
+      if (cn > 0.05) { vec3 o = vec3(0.0, -uTime * 0.05, 0.0); float n = textureLod(tNoise3, (vPos + o).yzx * 13.0 + vPos.x * 1.7, 0.0).r, tau = cn * (0.70 + 0.35 * n) * min(path, 0.030); col = mix(col, AIR_TINT * amb * mix(0.80, 1.06, smoothstep(0.2, 3.0, tau)) * exp(-uAbsorb * (0.02 + 1.8 * dz)), 1.0 - exp(-tau)); }
+      if (gr.a > 0.004) col = mix(col, gr.rgb / gr.a * amb * 0.84, 1.0 - exp(-1.4 * gr.a)); }
     float f = fresnelW(max(dot(vN, V), 0.02)); col = mix(col, skyL(reflect(-V, vN), 5.0), f);
     // 水面のふち
     float rim = smoothstep(0.0045, 0.0, abs(s.w - vPos.y)); col = mix(col, skyL(vec3(vN.x, 0.8, vN.z), 5.0) * 0.8, rim * (curl ? 0.0 : 0.55));

@@ -27,7 +27,7 @@ export class Orbit {
   dispose() { this._off?.forEach((f) => f()); }
 }
 // 視点。az は +z から +x へ測る方位、+x が陸
-export const ROCK_VIEWS = { under: { az: -1.35, pol: 1.66, d: 0.50, t: [-0.36, -0.045, 0.10], fov: 62 }, split: { az: -1.35, pol: 1.56, d: 0.50, t: [-0.36, 0.0, 0.10], fov: 58 }, low: { az: 1.02, pol: 1.28, d: 1.9, t: [0.1, 0.06, 0.02] }, close: { az: 1.25, pol: 0.80, d: 0.80, t: [0.20, 0.04, 0.05] } };
+export const ROCK_VIEWS = { under: { az: -1.35, pol: 1.66, d: 0.50, t: [-0.36, -0.045, 0.10], fov: 62 }, split: { az: -1.35, pol: 1.56, d: 0.50, t: [-0.36, 0.0, 0.10], fov: 58 }, low: { az: 1.02, pol: 1.28, d: 1.9, t: [0.1, 0.06, 0.02] }, close: { az: 1.25, pol: 0.80, d: 0.80, t: [0.20, 0.04, 0.05] }, wall: { az: 0.0, pol: 1.49, d: 0.66, t: [-0.10, -0.04, 1] } };
 export const VIEWS = {
   oblique: { label: '斜め上', az: 0.95, pol: 0.98, d: 4.35, t: [0, -0.16, 0] },
   shore: { label: '岸から', az: Math.PI / 2, pol: 1.13, d: 1.75, t: [0.12, 0, 0] },
@@ -38,4 +38,5 @@ export const VIEWS = {
   under: { label: '水中', az: -1.42, pol: 1.68, d: 0.42, t: [-0.50, -0.028, 0], fov: 62 },
   split: { label: '水面ぎわ', az: -1.42, pol: 1.555, d: 0.42, t: [-0.50, 0.0, 0], fov: 58 },
   section: { label: '断面', az: 0.0, pol: 1.36, d: 2.9, t: [0, -0.10, 0.5] },
+  wall: { label: '断面接写', az: 0.0, pol: 1.49, d: 0.60, t: [-0.40, 0.0, 1] }, // 波の砕ける所を真横から
 };

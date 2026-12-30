@@ -28,7 +28,7 @@ http://localhost:5188 を開く。ドラッグで回転、ホイールで拡大�
 | `level` | `1` 小波 / `2` 中波 / `3` 荒波 |
 | `breaker` | `spilling` 崩れ波 / `plunging` 巻き波 / `collapsing` 砕け寄せ波 / `surging` 寄せ上がり波、または 0.3〜5 の数値(省略時は波の段階なりの砕け方) |
 | `floats` | `none`(既定)/ `leaf` 落ち葉 / `duck` アヒル / `both`。水に流される物を浮かべ、波と水の動きを見やすくする |
-| `view` | `oblique` `shore` `top` `low` `close` `sea` `section` `under` 水中 `split` 水面ぎわ |
+| `view` | `oblique` `shore` `top` `low` `close` `sea` `section` `wall` 断面接写 `under` 水中 `split` 水面ぎわ |
 | `controls` | 付けると視点を操作できる |
 | `quality` | `low` / `medium` / `high`(省略時: スマホは low、PC は medium) |
 | `sun-azimuth` `sun-elevation` | 太陽の向きと高さ(度)。省略時は砂浜が逆光ぎみ、岩礁が横からの光 |
@@ -84,6 +84,7 @@ node tools/embed-test.mjs
 node tools/sediment.mjs sand 2 [3,10,30]   # 時刻は省略可。 砂の濃度・底の増減・粒の数
 node tools/fresh.mjs             # 開発サーバーが最新のコードを配信しているか
 ONLY=sand,2,oblique node tools/fps.mjs 1440 900 2   # ONLY を省くと3場面
+node tools/plume.mjs sand 3 3.6 4.8    # 波の下の縦の流れ(渦の数・縦の速さ・気泡の届く深さ)と、断面の図 shots/plume.png
 node tools/front2.mjs sand 3 2.8 3.7   # 波の前面の断面(水面の高さ・流速・泡の厚み)
 node tools/adapt.mjs
 node tools/pop.mjs sand 2 4.4      # 泡の模様が急に切り替わっていないか(続く2コマの差)
