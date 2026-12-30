@@ -120,6 +120,7 @@ export class GeoWater extends THREE.Group {
       ripple: pass(SS.RIPPLE_FS, { uTime: 0 }),
       laceSim: pass(LS.LACE_SIM_FS, { tLaceA: null, tFoamK: null, tVol: null, tState: null, tBedN: null, tFoam: null, uDt: 0, uTime: 0, uScene: 0 }), airSim: pass(AS.AIR_SIM_FS, { tPos: null, tVel: null, tState: null, tFoam: null, tFoamK: null, tFlowUV: null, tEddy: null, tLaceA: null, tPlA: null, tPlB: null, uDt: 0, uTime: 0, uFrame: 0 }), vortSim: pass(PL.VORT_SIM_FS, { tPos: null, tVel: null, tState: null, tFoam: null, tFoamK: null, tPlA: null, tPlB: null, uDt: 0, uFrame: 0 }), plumeSim: pass(PL.PLUME_SIM_FS, { tPlA: null, tPsi: null, tState: null, tFoam: null, tFoamK: null, tLaceA: null, tNoise3: this.shared.tNoise3.value, uDt: 0, uTime: 0, uScene: 0 }), stay: pass(LS.STAY_FS, { tGround: null, uScene: 0, tLive: null, tStay: null, tAge: null, tState: null, tFoamTex: null, tBedN: null, uDt: 0, uFrame: 0 }), lace: pass(LS.LACE_MAP_FS, { tPos: null, tVel: null, tP0: null, tP1: null, tP2: null, tLaceA: null, tFoamTex: null, tVol: null, tState: null }), patchSim: pass(LS.PATCH_SIM_FS, { tPos: null, tVel: null, tLaceA: null, tFoamK: null, tVol: null, tDens: null, uDt: 0, uFrame: 0 }),
       vol: pass(SS.VOL_FS, { tMap: null, tFoamK: null, tVol: null, tFlowUV: null, tNoise3: this.shared.tNoise3.value, uTime: 0 }),
+      pool: pass(SS.POOL_FS, { tState: null, tPool: null, uFirst: 1 }),
       foam: pass(SS.FOAM_FS, { ...WT, tFrA: null, tFrB: null, tState: null, tFoam: null, tFlowUV: null, tFoamTex: null, tBedN: null, tSedB: null, tVol: null, tEddy: null, tNoise3: this.shared.tNoise3.value, uDt: 0, uTime: 0, uScene: 0 }),
       bedUp: pass(DS.BED_UP_FS, { tState: null, tBed0: null, tSedB: null }),
       sed: pass(DS.SED_FS, { tBedM: null, tSed: null, tSedB: null, tState: null, tFoam: null, tFlowUV: null, tEddy: null, tBedN: null, uDt: 0, uTime: 0, uStir: 1, uCf: 0.01, uInit: 1, uScene: 0, uWs: new THREE.Vector3(), uUc: new THREE.Vector3(), uPick: new THREE.Vector3(), uDiam: new THREE.Vector3(...SAND.d) }),
@@ -148,7 +149,7 @@ export class GeoWater extends THREE.Group {
     const fl = this.renderer.extensions.has('OES_texture_float_linear') ? THREE.LinearFilter : THREE.NearestFilter;
     this.R = {
       state: [0, 1].map(() => this._rt(n * k, n, { type: F, filter: fl })),
-      ground: [0, 1].map(() => this._rt(n * k, n)), bed0: this._rt(n * k, n, { type: F, filter: THREE.NearestFilter }),
+      ground: [0, 1].map(() => this._rt(n * k, n)), bed0: this._rt(n * k, n, { type: F, filter: fl }),
       foam: [0, 1].map(() => this._rt(surf * k, surf, { count: 4 })), lace: [0, 1].map(() => this._rt(n * k, n)), patch: [0, 1].map(() => this._rt(20, 20, { type: F, count: 2, filter: THREE.NearestFilter })), dens: this._rt(144, 128), pick: [0, 1, 2].map((i) => this._rt(288, 256, { filter: i < 2 ? THREE.NearestFilter : THREE.LinearFilter, depth: true })),
       vol: this._rt(surf * k * 1.5, surf * 1.5), surf: this._rt(surf * k, surf), surfP: this._rt(surf * k, surf),
       front: [0, 1].map(() => this._rt(2, n, { type: F, count: 2, filter: THREE.NearestFilter })),
@@ -279,6 +280,7 @@ export class GeoWater extends THREE.Group {
       this._run('normal', this.R.bed, { tHeight: tmp.texture }); this.R.bed.version_ = (this.R.bed.version_ || 0) + 1;
       this._run('detail', this.R.detail, { uScene: s });
       for (const t of [...this.R.state, this.R.bed0]) this._run('bed', t, { tHeight: tmp.texture, uSea: 0, uScene: s });
+      if (s) { const R = this.R; let a = R.bed0, b = this._rt(a.width, a.height, { type: THREE.FloatType, filter: THREE.NearestFilter }); const t = b; for (let i = 0; i < 401; i++) { this._run('pool', b, { tState: R.state[0].texture, tPool: a.texture, uFirst: i ? 0 : 1 }); [a, b] = [b, a]; } if (a !== R.bed0) this._run('pool', R.bed0, { tPool: t.texture }); this.renderer.setRenderTarget(null); t.dispose(); } // 岩では bed0 に水たまりの地図を入れる(砂だけが元の地形を使う)
       this.renderer.setRenderTarget(null); tmp.dispose();
     });
     this._bakeLight(); this._applyClarity(); this._murk('plankton'); this._murk('river'); this.reset(false);
@@ -372,7 +374,7 @@ export class GeoWater extends THREE.Group {
       this.P.front.uniforms.uSeedW.value.set(this._waveN * 1.7, this._waveN * 2.9, 0, 0); this._run('front', R.front[1], { tFrA: R.front[0].textures[0], tFrB: R.front[0].textures[1], tState: st, uDead: 0, uRock: s, uFrame: this.frame, uDt: dt, uPlunge: this.sea.plunge, uOnset: this.sea.onset, uTime: this.time }); R.front.reverse(); const fr = { tFrA: R.front[0].textures[0], tFrB: R.front[0].textures[1] };
       { const c = this.shared.uMurkC.value, m = this.P.ground.uniforms.uMurk.value; c.lerp(m, 1 - Math.exp(-dt * 0.25)); if (m.x + m.y === 0 && c.x + c.y < 2e-3) { c.set(0, 0); this.shared.uTurb.value = 0; } } // 0 に戻しても、残った濁りが薄まるまで描く
       this._run('ground', R.ground[1], { tState: st, tGround: R.ground[0].texture, tImpact: R.impact.texture, uDt: dt, uKs: ph.ks, uDrain: ph.drain, uDry: ph.dry, uInit: 0, uSea: 0, uScene: s, uTime: this.time }); R.ground.reverse();
-      this._run('foam', R.foam[1], { ...fr, tState: st, tFoam: R.foam[0].textures[0], tFlowUV: R.foam[0].textures[1], tFoamTex: R.foamTex.texture, tBedN: R.bed.textures[0], tSedB: R.sed[0].textures[1], tVol: R.foam[0].textures[3], tEddy: R.eddy.texture, uDt: dt, uTime: this.time, uScene: s }); R.foam.reverse(); const [fF, fU, fK] = R.foam[0].textures;
+      this._run('foam', R.foam[1], { ...fr, tState: st, tFoam: R.foam[0].textures[0], tFlowUV: R.foam[0].textures[1], tFoamTex: R.foamTex.texture, tBedN: R.bed.textures[0], tSedB: s ? R.bed0.texture : R.sed[0].textures[1], tVol: R.foam[0].textures[3], tEddy: R.eddy.texture, uDt: dt, uTime: this.time, uScene: s }); R.foam.reverse(); const [fF, fU, fK] = R.foam[0].textures;
       this._run('laceSim', R.lace[1], { tLaceA: R.lace[0].texture, tFoamK: fK, tVol: R.foam[0].textures[3], tState: st, tBedN: R.bed.textures[0], tFoam: fF, uDt: dt, uTime: this.time, uScene: s }); R.lace.reverse();
       this._patches(this._pdMat, R.dens); this._run('patchSim', R.patch[1], { tPos: R.patch[0].textures[0], tVel: R.patch[0].textures[1], tLaceA: R.lace[0].texture, tFoamK: fK, tVol: R.foam[0].textures[3], tDens: R.dens.texture, uDt: dt, uFrame: this.frame }); R.patch.reverse();
       { const p = R.plume[0].textures; this._run('vortSim', R.vort[1], { tPos: R.vort[0].textures[0], tVel: R.vort[0].textures[1], tState: st, tFoam: fF, tFoamK: fK, tPlA: p[0], tPlB: p[1], uDt: dt, uFrame: this.frame }); R.vort.reverse(); this._psi(st);

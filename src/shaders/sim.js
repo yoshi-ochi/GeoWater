@@ -217,7 +217,15 @@ vec2 vel(vec4 s) { return s.yz / max(s.x, 5e-4); }` + JUMP_FN + /* glsl */`
 void main() {
   vec4 s = texture(tState, vUv); vec2 u = vel(s); vec2 wp = toWorld(vUv); u = vel(texture(tState, vUv - 0.5 * uDt * u / DOM_SIZE)); u *= smoothstep(2e-4, 1.5e-3, s.x);
   vec4 jp = jumpAt(vUv); jp.z *= smoothstep(0.8, 0.35, length(textureLod(tBedN, vUv, 3.0).xy)); float rol = jp.z; vec2 uf = mix(u * 1.05, jp.xy, 0.95 * rol); float rw = 0.0; for (int i = 0; i < 2; i++) { Front f = getFront(i, wp.y); if (f.x > 1.2 || f.J < 0.008) continue; float q = curlQ(f, wp.x), qe = mix(mix(0.50, 0.74, smoothstep(0.3, 1.0, f.e)), 0.88, smoothstep(1.0, 2.4, f.e)), a = f.w * smoothstep(0.05, 0.30, q) * smoothstep(qe + 0.04, qe - 0.10, q) * smoothstep(0.02, 0.30, f.e) * smoothstep(6.0, 3.5, f.e); a = max(a, 0.92 * f.w * smoothstep(0.0, 0.2, q) * smoothstep(1.04, 0.92, q) * smoothstep(1.3, 2.6, f.e) * float(1 - uScene)); /* 落ちて広がる足元の泡も波と一緒に前へ */ if (a > rw) { rw = a; } uf = mix(uf, vec2(f.v, u.y), a); } /* 巻く波の面では、泡は波と一緒に進む */ // 表面の泡の速さ: 段差の上では水の平均の流れでなく、段差と一緒に進む
-  float stk = stickOf(s.x, vel(s)) * (1.0 - max(rol, rw)); uf *= (1.0 - stk) * mix(1.0, 0.45, smoothstep(9.0e-3, 3.0e-3, s.x) * smoothstep(0.05, -0.10, u.x) * (1.0 - max(rol, rw))); // 取り残された泡は動かない。薄い引き波の上では、地面に触れて水より遅れる
+  float stk = stickOf(s.x, vel(s)) * (1.0 - max(rol, rw)) * float(1 - uScene); uf *= (1.0 - stk) * mix(1.0, 0.45, smoothstep(9.0e-3, 3.0e-3, s.x) * smoothstep(0.05, -0.10, u.x) * (1.0 - max(rol, rw))); // 取り残された泡は動かない。薄い引き波の上では、地面に触れて水より遅れる
+  // 岩: 泡は水に浮いている間だけ残る。float_ = 浮いていられる度合い(水深8mm以下で0、28mm以上で1。水たまりでは8mmあれば1), pool = 水たまりの度合い
+  float float_ = 1.0, pool = 0.0; if (uScene == 1) {
+    vec2 pz = texture(tSedB, vUv).yz; pool = smoothstep(0.006, 0.016, pz.x) * smoothstep(-0.07, -0.03, pz.y); float_ = max(smoothstep(0.008, 0.028, s.x), pool * smoothstep(0.003, 0.008, s.x));
+    // 迂回: 浅い岩へ乗り上げる向きの速さを消し、深い方へ滑らせる。岩に沿う向きの速さは残るので、泡は岩を回り込む。ゆるい流れでは、3.5cm 手前から向きを変える
+    vec2 o = vec2(0.022) / DOM_SIZE, g = vec2(texture(tState, vUv + vec2(o.x, 0.0)).x - texture(tState, vUv - vec2(o.x, 0.0)).x, texture(tState, vUv + vec2(0.0, o.y)).x - texture(tState, vUv - vec2(0.0, o.y)).x) / 0.044; float gl = length(g), sf = length(uf); vec2 n = g / max(gl, 1e-4); float gk = smoothstep(0.03, 0.20, gl);
+    float ha = texture(tState, vUv + uf / max(sf, 1e-3) * 0.035 / DOM_SIZE).x, turn = max(1.0 - float_, 0.85 * smoothstep(0.024, 0.008, ha) * smoothstep(0.80, 0.40, sf)) * gk;
+    uf -= n * min(dot(uf, n), 0.0) * turn; uf += n * 0.20 * turn * smoothstep(3e-4, 2e-3, s.x);
+  }
   vec2 back = vUv - uDt * uf / DOM_SIZE; vec4 F = texture(tFoam, back); vec4 U = texture(tFlowUV, back) + vec4(uf, uf) * uDt;
   if (fract(uTime / CYC) < fract((uTime - uDt) / CYC)) U.xy = vec2(0.0); if (fract((uTime - uDt) / CYC + 0.5) > fract(uTime / CYC + 0.5)) U.zw = vec2(0.0);
   vec2 e = 1.5 / vec2(textureSize(tState, 0)); vec4 w = texture(tState, vUv - vec2(e.x,0)), ea = texture(tState, vUv + vec2(e.x,0)), so = texture(tState, vUv - vec2(0,e.y)), no = texture(tState, vUv + vec2(0,e.y)); vec2 d = 2.0 * e * DOM_SIZE;
@@ -230,6 +238,7 @@ void main() {
   float imp = uScene == 1 ? smoothstep(0.16, 0.60, un) * smoothstep(0.35, 1.0, sb) * smoothstep(0.003, 0.016, s.x) * smoothstep(0.2, 4.0, -div) : 0.0;
   float fall = uScene == 1 ? smoothstep(0.5, 1.3, sp) * smoothstep(0.35, 1.0, steep) * smoothstep(0.002, 0.008, s.x) * step(0.0, -un) : 0.0;
   float dryN = 1.0 - smoothstep(0.0, 8e-4, min(min(w.x, ea.x), min(so.x, no.x))), edge = dryN * smoothstep(0.05, 0.30, dot(u, -normalize(vec2(ea.x - w.x, no.x - so.x) + 1e-6))) * smoothstep(3e-4, 2e-3, s.x);
+  imp *= mix(0.25, 1.0, float_); fall *= float_; edge *= float_; // 岩をかぶっただけの薄い水では、泡は生まれても残らない
   // 進む水の先端: 数cm先の水が自分より浅く遅い所。ぬれた砂や薄い水の上を進むときも、先端は空気を巻き込んで白く縁取られる
   float tip = 0.0; if (uScene == 0 && sp > 0.14 && s.x > 3e-4) { vec2 dn = u / sp; for (int i = 1; i <= 3; i++) { vec4 a = texture(tState, vUv + dn * 0.017 * float(i) / DOM_SIZE); tip = max(tip, smoothstep(0.62, 0.25, a.x / s.x) * smoothstep(0.05, 0.22, sp - dot(vel(a), dn)) * (1.15 - 0.15 * float(i))); } tip *= smoothstep(0.14, 0.42, sp) * smoothstep(3e-4, 1.6e-3, s.x); }
   // 前の波が残した浅い水へ乗り上げる所では、転がる泡が前面から足元の先へこぼれ落ちる
@@ -237,24 +246,32 @@ void main() {
   float tw = smoothstep(0.002, 0.008, toe); tip = max(tip, max(0.8 * tw, uScene == 0 ? 0.95 * smoothstep(0.03, 0.30, cl) * smoothstep(2e-4, 1e-3, s.x) : 0.0));
   F.x = F.x * exp(-uDt / 0.95); F.x += (1.0 - F.x) * (1.0 - exp(-uDt * (cf * 14.0 + brk * 10.0 + imp * 14.0 + fall * 5.0 + shear * 3.0 + tip * 12.0)));
   F.y = min(F.y * exp(-uDt / 0.80) + (cf * 9.0 + brk * 5.0 + imp * 7.0 + fall * 2.0 + shear * 0.5 + tip * 5.0) * uDt * (1.0 - F.y), 1.0);
-  if (s.x < 2e-5) F.xy = vec2(0.0); F.zw = texture(tSedB, vUv).yz; // 描画で使うテクスチャの数を抑えるため、砂の表面の状態を相乗りさせる
+  if (s.x < 2e-5) F.xy = vec2(0.0); F.zw = uScene == 1 ? vec2(float_, pool) : texture(tSedB, vUv).yz; // 岩では (浮いていられる度合い, 水たまりの度合い)。砂では 描画で使うテクスチャの数を抑えるため、砂の表面の状態を相乗りさせる
   float var = 0.25 + 1.5 * textureLod(tFoamTex, wp * 0.5 + vec2(0.07, 0.0) * floor(uTime * 0.5), 5.0).w * smoothstep(0.35, 0.6, textureLod(tFoamTex, wp * 0.5 + vec2(0.07, 0.0) * floor(uTime * 0.5), 5.0).w);
   // 泡の層の厚み[m]: 砕波・衝突・遡上の先端で生まれ、表面の流れに運ばれる。流れの集まる先端では押し寄せて盛り上がり、つぶれながら減る
   vec4 fu = texture(tFlowUV, vUv); float ph = smoothstep(0.0, 1.0, abs(2.0 * fract(uTime / CYC) - 1.0)); vec4 ed = mix(textureLod(tEddy, (wp - fu.xy) * 2.0, 0.0), textureLod(tEddy, (wp - fu.zw) * 2.0 + vec2(0.37, 0.61), 0.0), ph);
-  float mob = smoothstep(1.5e-4, 2.2e-3, s.x) * (1.0 - stk), tb = sqrt(sat(F.x)); vec2 us = uf + mob * (1.0 - 0.6 * max(rol, rw)) * ((0.015 + 0.12 * tb) * ed.xy + (0.022 + 0.10 * tb) * ed.zw);
+  float mob = smoothstep(1.5e-4, 2.2e-3, s.x) * (1.0 - stk) * float_, tb = sqrt(sat(F.x)); vec2 us = uf + mob * (1.0 - 0.6 * max(rol, rw)) * ((0.015 + 0.12 * tb) * ed.xy + (0.022 + 0.10 * tb) * ed.zw);
   vec4 W = texture(tVol, vUv - uDt * us / DOM_SIZE); vec2 te = 2.2 / vec2(textureSize(tVol, 0)); float a0 = texture(tVol, vUv + vec2(te.x, 0.0)).x, a1 = texture(tVol, vUv - vec2(te.x, 0.0)).x, a2 = texture(tVol, vUv + vec2(0.0, te.y)).x, a3 = texture(tVol, vUv - vec2(0.0, te.y)).x;
   float gs = length(vec2((a0 - a1) * float(textureSize(tVol, 0).x) / (4.4 * DOM_SIZE.x), (a2 - a3) * float(textureSize(tVol, 0).y) / (4.4 * DOM_SIZE.y)));
   W.x *= 1.0 + uDt * clamp(-div, -5.0, 9.0) * (1.0 - rol) * smoothstep(0.045, 0.015, W.x); W.x += (0.25 * (a0 + a1 + a2 + a3) - W.x) * (0.008 + 0.40 * smoothstep(0.45, 1.3, gs));
   float ripe = smoothstep(0.06, 0.46, F.y); /* 砕け始めは細かな気泡だけ。空気が混ざるにつれて厚い泡に育つ */ float lum = textureLod(tEddy, (wp - fu.xy) * 0.9 + 0.3, 3.0).x, patch_ = clamp(0.75 + 1.1 * lum, 0.25, 1.35); float tg = max(max(0.50 * cj * mix(0.30, 1.0, ripe), mix(0.08, 1.0, ripe) * brk * brk * (0.004 + 0.09 * min(s.x, 0.12) + 0.010 * steep)), max(edge * (uScene == 0 ? 0.017 : 0.008) * smoothstep(0.12, 0.9, sp) * (0.35 + 1.3 * W.z), max(imp * 0.022, fall * 0.007))) * patch_; tg = max(tg, mix(0.08, 1.0, ripe) * rol * min(0.24 * jp.w, 0.017) * (0.80 + 0.20 * patch_)); // 前面の足元まで覆う
   if (uScene == 0 && sp > 0.1) { vec2 fw = u / sp * 0.030 / DOM_SIZE; float cv = texture(tVol, vUv - fw).x * (1.0 - smoothstep(2e-4, 1.5e-3, texture(tState, vUv + fw).x)); tg = max(tg, smoothstep(0.12, 0.35, sp) * smoothstep(3e-4, 1.5e-3, s.x) * min(0.75 * cv, 0.014)); } // 乾いた砂へ乗り上げる先端にも、後ろの泡がかぶさる
   tg = max(tg, min(0.85 * toe, 0.015) * (0.75 + 0.25 * patch_)); tg = max(tg, tip * mix(0.0065, 0.0135, smoothstep(0.25, 1.1, sp)) * (0.55 + 0.45 * patch_));
-  float made = max(tg - W.x, 0.0) * (1.0 - exp(-uDt * (16.0 + 26.0 * tip))); W.y = mix(W.y * exp(-uDt / 1.1), 1.0, sat(made / max(tg, 1e-3) * 4.0)); W.y = max(W.y, 0.95 * sat(1.3 * tip)); W.x += made; /* 先端の泡は湧き続けているので、古い泡のような穴は開かない */
-  W.x = max(W.x * exp(-uDt * (0.55 + 0.9 * smoothstep(0.010, 0.040, W.x) + 1.3 * (1.0 - mob) * (1.0 - stk) + 0.35 * stk + (uScene == 1 ? 14.0 * smoothstep(0.45, 1.2, max(sb, steep)) * smoothstep(0.110, 0.040, s.x) : 0.0))) - 0.0009 * uDt, 0.0); /* 切り立つ岩を流れ落ちる所では厚みを保てない */ if (wp.x < -1.2) W.x = 0.0; 
+  tg *= float_; float made = max(tg - W.x, 0.0) * (1.0 - exp(-uDt * (16.0 + 26.0 * tip))); W.y = mix(W.y * exp(-uDt / 1.1), 1.0, sat(made / max(tg, 1e-3) * 4.0)); W.y = max(W.y, 0.95 * sat(1.3 * tip)); W.x += made; /* 先端の泡は湧き続けているので、古い泡のような穴は開かない */
+  float keep = pool * float_ * smoothstep(0.60, 0.22, sp); W.x = max(W.x * exp(-uDt * (0.55 * (1.0 - 0.75 * keep) + 9.0 * (1.0 - float_) + 0.9 * smoothstep(0.010, 0.040, W.x) + 1.3 * (1.0 - mob) * (1.0 - stk) + 0.35 * stk + (uScene == 1 ? 14.0 * smoothstep(0.45, 1.2, max(sb * (1.0 - pool), steep)) * smoothstep(0.110, 0.040, s.x) : 0.0))) - 0.0009 * uDt * (1.0 - 0.7 * keep), 0.0); /* 切り立つ岩を流れ落ちる所では厚みを保てない */ if (wp.x < -1.2) W.x = 0.0; 
   // 泡の塊の凹凸も流れに乗せて運び、湧き上がる所で新しい塊に入れ替える(z = 数cmの塊, w = 1cmほどの塊)
   float n1 = mix(textureLod(tNoise3, vec3(wp * 5.2, uTime * 0.10), 0.0).r, textureLod(tNoise3, vec3(wp.yx * 3.3 + 0.4, uTime * 0.08), 0.0).r, smoothstep(0.012, 0.035, W.x)), n2 = textureLod(tNoise3, vec3(wp * 10.8 + 0.2, uTime * 0.2), 0.0).r; float nw = 1.0 - exp(-uDt * (0.8 + 2.4 * tb + 5.0 * smoothstep(3.0, 12.0, abs(div) + 0.5 * abs(curl)) + 9.0 * sat(made / max(tg, 1e-3) * 6.0)));
   W.zw = mix(W.zw, clamp((vec2(n1, n2) - 0.52) * vec2(1.9, 1.3) + 0.54, 0.0, 1.0), W.x < 6e-4 ? 1.0 : nw); outW = vec4(min(W.x, 0.09), sat(W.y), W.zw);
   outF = F; outU = clamp(U, -4.0, 4.0);
   outK = vec4((brk * 16.0 + shear * 1.5 + fall * 6.0 + imp * 26.0) * var + edge * (uScene == 0 ? 13.0 : 3.0) + F.y * F.y * (uScene == 1 ? 5.5 : 1.6) * deep, imp * 60.0 + fall * 2.0 + brk * (uScene == 1 ? 5.0 : 2.0), uf);
+}`;
+
+// 岩の水たまり: 水が引いても残る深さを、地形だけから求める。どの縁から水がこぼれるかを隣から隣へ伝える(くぼみを水で満たす計算)。r = 水がこぼれる高さ, g = 残る深さ, b = r と同じ
+export const POOL_FS = COMMON + /* glsl */`out vec4 outColor; uniform sampler2D tState, tPool; uniform int uFirst;
+void main() {
+  ivec2 c = ivec2(gl_FragCoord.xy), N = textureSize(tState, 0); float b = texelFetch(tState, c, 0).w, z = 9.0; if (c.x == 0 || c.x == N.x - 1) z = b;
+  else if (uFirst == 0) for (int i = 0; i < 4; i++) { ivec2 o = i < 2 ? ivec2(i * 2 - 1, 0) : ivec2(0, i * 2 - 5), q = c + o; q.y = (q.y + N.y) % N.y; z = min(z, texelFetch(tPool, q, 0).x); }
+  z = max(z, b); outColor = vec4(z, z - b, z, b);
 }`;
 
 // 基質の含水と水の濁り。G = (間隙飽和度, 表面のぬれ, プランクトン, 河川水)。濁りは turbidity.js の単位の何倍か

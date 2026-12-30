@@ -105,7 +105,7 @@ Mat groundMat(vec2 p, vec2 uv, float wet, float lod) {
   vec4 d, d2;
   if (uScene == 0) { d = DET(p * 4.0, 4.0); d2 = DET(p.yx * 0.77 + 0.21, 0.77); } else { d = rockDetail(p, bn.z, bn.xy, 4.0, 0.0); d2 = rockDetail(p, bn.z, bn.xy, 0.8, 0.21); }
   vec2 g = (d.xy - 0.5) * 4.0;
-  vec4 sN = textureLod(tSedN, uv, 0.0); vec2 sB = textureLod(tFoam, uv, 0.0).zw, slope = bn.xy + sN.xy; // sB = (細かい砂の割合, 重い粒の残り)
+  vec4 sN = textureLod(tSedN, uv, 0.0); vec2 sB = uScene == 0 ? textureLod(tFoam, uv, 0.0).zw : vec2(0.0), slope = bn.xy + sN.xy; // sB = (細かい砂の割合, 重い粒の残り)
   if (uScene == 0) {
     vec3 a = mix(vec3(0.365, 0.300, 0.222), vec3(0.500, 0.428, 0.330), d.z);
     a = mix(a, vec3(0.56, 0.49, 0.395), step(0.80, d.w) * 0.65);          // 石英・貝の粒

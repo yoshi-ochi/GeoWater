@@ -10,7 +10,8 @@ uniform sampler2D tLaceA, tFoamK, tVol, tState, tBedN, tFoam; uniform float uDt,
 void main() {
   vec2 us = texture(tFoamK, vUv).zw, back = vUv - uDt * us / DOM_SIZE; float h = texture(tState, vUv).x;
   float dry = 1.0 - smoothstep(1.5e-4, 1.5e-3, h), st = uScene == 1 ? smoothstep(0.6, 1.4, length(textureLod(tBedN, vUv, 3.0).xy)) * smoothstep(0.05, 0.02, h) : 0.0;
-  float A = texture(tLaceA, back).x; A = max(A * exp(-uDt * (0.21 + 0.40 * dry + 5.0 * st)) - 0.014 * uDt, 0.0); A = max(A, 0.62 * smoothstep(0.0015, 0.0080, texture(tVol, vUv).x));
+  float fl = 1.0, keep = 0.0; if (uScene == 1) { vec2 q = texture(tFoam, vUv).zw; fl = q.x; st *= 1.0 - q.y; keep = q.x * q.y * smoothstep(0.60, 0.22, length(us)); } // 岩: 浅い所では残らず、静かな水たまりでは長く残る
+  float A = texture(tLaceA, back).x; A = max(A * exp(-uDt * (0.21 * (1.0 - 0.85 * keep) + 0.40 * dry + 5.0 * st + 7.0 * (1.0 - fl))) - 0.014 * (1.0 - 0.9 * keep) * uDt, 0.0); { float w = texture(tVol, vUv).x; A = max(A, max(0.62 * smoothstep(0.0015, 0.0080, w), 0.66 * keep * smoothstep(0.0006, 0.0040, w))); } // 水たまりでは、厚い泡がつぶれたあとも水面に広がって残る
   // 水中に取り込まれた空気: 表面の泡ではなく、表面の泡や波の前面と同じ速さで運ぶ。大きい泡は1秒ほどで浮き、細かい泡は何秒も漂って次の波に重なる
   vec4 s = texture(tState, vUv), F = texture(tFoam, vUv); vec2 bw = back + vec2(uDt * 0.035 * smoothstep(0.03, 0.10, h), 0.0) / DOM_SIZE, bd = vec2(0.016) / DOM_SIZE; vec3 B = texture(tLaceA, bw).yzw, Bn = 0.25 * (texture(tLaceA, bw + vec2(bd.x, 0.0)).yzw + texture(tLaceA, bw - vec2(bd.x, 0.0)).yzw + texture(tLaceA, bw + vec2(0.0, bd.y)).yzw + texture(tLaceA, bw - vec2(0.0, bd.y)).yzw);
   B.yz = mix(B.yz, Bn.yz, min(uDt * 45.0, 0.8) * smoothstep(0.03, 0.10, h)); // 細かい泡は水の乱れと、底近くを沖へ戻る流れ(秒速3.5cm)で沖へも広がる。拡散係数は約0.003 m²/s
@@ -57,9 +58,9 @@ void main() {
   float n = 0.45 * textureLod(tFoamTex, p * 0.8 + 0.3, 3.0).w + 0.55 * textureLod(tFoamTex, p.yx * 2.7 + 0.1, 2.0).w, n2 = 0.5 * textureLod(tFoamTex, p * 1.3 + 0.7, 2.5).w + 0.5 * textureLod(tFoamTex, p.yx * 3.1 + 0.4, 2.0).w;
   // 下の面による違い。斜面: 約30度から残りにくくなり、約48度より急なら水と一緒に流れ落ちる(段や割れ目の底は緩いので残る)
   float bl = log2(float(textureSize(tBedN, 0).y) / 256.0); vec4 B = textureLod(tBedN, vUv, bl); float cling = 1.0 - smoothstep(0.58, 1.10, length(B.xy));
-  // 砂: 泡の膜の水を吸う。水で満ちた砂では変わらず、乾いた砂ほど早く弾ける。岩: 水を吸わないので長く残り、水のたまるくぼみではさらに長い
-  float sub = uScene == 0 ? mix(0.50, 1.05, smoothstep(0.70, 0.98, textureLod(tGround, vUv, 0.0).x)) : 1.20 + 0.60 * smoothstep(0.0015, 0.0080, textureLod(tBedN, vUv, bl + 2.5).z - B.z);
-  float life = STAY_T * mix(0.80, 1.02, smoothstep(0.30, 0.70, n)) * (1.0 + smoothstep(0.655, 0.69, n2)) * sub; life = mix(0.28, life, cling * cling); // 寿命は場所ごとに少し違い、1割ほどは倍
+  // 砂: 泡の膜の水を吸う。水で満ちた砂では変わらず、乾いた砂ほど早く弾ける
+  float sub = uScene == 0 ? mix(0.50, 1.05, smoothstep(0.70, 0.98, textureLod(tGround, vUv, 0.0).x)) : 1.0;
+  float life = STAY_T * mix(0.80, 1.02, smoothstep(0.30, 0.70, n)) * (1.0 + smoothstep(0.655, 0.69, n2)) * sub; life = uScene == 1 ? 0.25 : mix(0.28, life, cling * cling); /* 岩には定着しない: 水が引いたらすぐ弾ける */ // 寿命は場所ごとに少し違い、1割ほどは倍
   float w = sq(1.0 - k); vec2 A = texelFetch(tAge, ivec2(gl_FragCoord.xy), 0).xy; A = vec2(mix(A.x, N.g * mix(0.25, 1.0, cling), w), A.y * (1.0 - w) + uDt * k / life); // 水に浸かっている間は今の泡に合わせ続け、時計も進めない
   vec4 c; bool gone = A.y > 1.15, on = A.x > 0.02 && w < 0.99 && !gone; float al = on ? popCell(p, A.y, life, c) : gone ? 0.0 : 1.0, g = A.x * al, hue = S.g > 0.0 ? S.r / S.g : 0.0; vec3 D = S.g > 0.02 ? vec3(hue * g, g, S.b / S.g * g) : vec3(g * 0.6, g, g * 0.3); if (on) D = max(D, vec3(0.7, 0.85, 0.25) * specks(p, A.y, life) * smoothstep(0.15, 0.5, A.x)); // しぶきの点が飛ぶ
   outColor = vec4(mix(D, N.rgb, w), k); outColor.b = mix(outColor.b, min(A.y, 1.0), smoothstep(0.1, 0.5, k)); /* 取り残された所の b は、寿命のどこまで来たか */ outAge = vec4(A, 0.0, 1.0);

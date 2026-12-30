@@ -54,7 +54,7 @@ void main() {
     }
   } else if (kind == FOAM) {
     vec2 uv = toUV(P.xz); vec4 q = textureLod(tState, uv, 0.0), F = textureLod(tFoam, uv, 0.0); float age = max(V.y, 0.0) + uDt;
-    float mob = smoothstep(1.5e-4, 2.2e-3, q.x); vec4 Kf = textureLod(tFoamK, uv, 0.0); vec2 u = Kf.zw * mob * (1.0 + 0.06 * (s - 0.5)); // 厚い泡や模様と同じ表面の速さで進む
+    float mob = smoothstep(1.5e-4, 2.2e-3, q.x) * (uScene == 1 ? F.z : 1.0); vec4 Kf = textureLod(tFoamK, uv, 0.0); vec2 u = Kf.zw * smoothstep(1.5e-4, 2.2e-3, q.x) * (1.0 + 0.06 * (s - 0.5)); // 厚い泡や模様と同じ表面の速さで進む
     // 計算格子より小さい渦。湧き出しで押しのけられ、縁に集まって網目になる
     vec4 fu = textureLod(tFlowUV, uv, 0.0); float k = smoothstep(0.0, 1.0, abs(2.0 * fract(uTime / CYC) - 1.0)); vec4 e = mix(textureLod(tEddy, (P.xz - fu.xy) * 2.0, 0.0), textureLod(tEddy, (P.xz - fu.zw) * 2.0 + vec2(0.37, 0.61), 0.0), k), e2 = textureLod(tEddy, P.xz * 0.9 + vec2(uTime * 0.05, 0.3 * sin(uTime * 0.4)), 0.0);
     float tb = sqrt(sat(F.x)); vec2 w = u + mob * ((0.018 + 0.20 * tb) * (e.xy + 0.7 * e2.xy) + (0.020 + 0.095 * tb) * smoothstep(0.10, 0.5, age) * e.zw);
@@ -62,7 +62,8 @@ void main() {
     vec2 px = 1.0 / vec2(textureSize(tMap, 0)); vec2 o3 = px * 9.0, o5 = px * 26.0; vec2 g3 = vec2(M(uv + vec2(o3.x, 0.0), 3.0) - M(uv - vec2(o3.x, 0.0), 3.0), M(uv + vec2(0.0, o3.y), 3.0) - M(uv - vec2(0.0, o3.y), 3.0)), g5 = vec2(M(uv + vec2(o5.x, 0.0), 4.5) - M(uv - vec2(o5.x, 0.0), 4.5), M(uv + vec2(0.0, o5.y), 4.5) - M(uv - vec2(0.0, o5.y), 4.5)); float den = M(uv, 3.0);
     w += mob * (g3 * mix(0.085, -0.030, smoothstep(0.55, 0.92, den)) + g5 * 0.030);
     V.xz = mix(V.xz, w, 1.0 - exp(-uDt * mix(8.0, 40.0, mob))); P.xz += V.xz * uDt; P.z = mod(P.z + 1.0, 2.0) - 1.0; V.y = age;
-    P.w -= uDt * (0.75 + 0.9 * (1.0 - smoothstep(0.1, 0.6, den)) + 1.6 * (1.0 - mob) + 0.10 * min(length(textureLod(tFoamK, uv + vec2(0.006, 0.0), 0.0).zw - textureLod(tFoamK, uv - vec2(0.006, 0.0), 0.0).zw) / 0.027, 60.0));
+    float fl = 1.0, keep = 0.0; if (uScene == 1) { fl = F.z; keep = F.z * F.w * smoothstep(0.60, 0.22, length(Kf.zw)); }
+    P.w -= uDt * (6.0 * (1.0 - fl) + (0.75 + 0.9 * (1.0 - smoothstep(0.1, 0.6, den))) * (1.0 - 0.8 * keep) + 1.6 * (1.0 - mob) + 0.10 * min(length(textureLod(tFoamK, uv + vec2(0.006, 0.0), 0.0).zw - textureLod(tFoamK, uv - vec2(0.006, 0.0), 0.0).zw) / 0.027, 60.0));
     P.y = textureLod(tSurf, toUV(P.xz), 0.0).w; if (P.x < -1.22 || P.x > 1.0) P.w = 0.0;
   } else {
     vec3 r = hash3(c + ivec2(uFrame * 7, 0), uFrame), r2 = hash3(c + ivec2(0, uFrame * 5), uFrame + 9), r3 = hash3(c + ivec2(uFrame * 3, uFrame), uFrame + 21); int m = (c.x + c.y * 3 + uFrame) & 3;
