@@ -101,7 +101,7 @@ void main() {
 ` + AIR_BODY + /* glsl */`  if (w < 0.004) discard; outColor = vec4(vC.rgb * mix(1.0, sh, near) * w, w);
 }`;
 // カメラが水の中にあるとき。水中の絵の上に、途中の濁り(tUB)を通した明るさで重ねる
-export const AIR_SUB_FS = COMMON + SCENE_FN + '\n#define FINE 0.58\n' + /* glsl */`flat in vec4 vC; flat in vec4 vD; uniform sampler2D tGPos, tUA, tUB; out vec4 outColor;
+export const AIR_SUB_FS = COMMON + NOISE + SCENE_FN + '\n#define FINE 0.58\n' + /* glsl */`flat in vec4 vC; flat in vec4 vD; uniform sampler2D tGPos, tUA, tUB; out vec4 outColor;
 void main() {
   vec4 g = texelFetch(tGPos, ivec2(gl_FragCoord.xy), 0); if (g.w < 8.0 || length(uCam - g.xyz) < vD.x) discard;
 ` + AIR_BODY + /* glsl */`  if (w < 0.004) discard; vec2 hu = gl_FragCoord.xy / vec2(textureSize(tGPos, 0)); vec4 A = textureLod(tUA, hu, 0.0); w *= dot(pow(max(textureLod(tUB, hu, 0.0).rgb, 1e-3), vec3(clamp(vD.x / max(A.w, 0.05), 0.0, 1.0) * 0.4)), vec3(0.34)) * smoothstep(0.08, 0.16, vD.x); outColor = vec4(vC.rgb * (irradiance(vec3(0.0, 1.0, 0.0)) + uSunColor * 0.32) * 1.18 * mix(1.0, sh, near) * w, w);

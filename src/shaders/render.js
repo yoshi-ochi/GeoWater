@@ -79,6 +79,21 @@ vec4 rockDetail(vec2 p, float y, vec2 slope, float sc, float off) {
   if (k > 0.01) a = mix(a, DET(vec2(abs(slope.x) > abs(slope.y) ? p.y : p.x, y) * sc + off, sc), k); return a;
 }
 struct Mat { vec3 albedo; vec3 n; float rough; };
+// フジツボ1つずつの形を、画素の細かさで描く。地図(1マス1〜2mm)のままでは、口や縁が四角くなる。地図は「ここに居るか」を確かめるためだけに使う
+// 返り値: x = 覆う割合, y = 口の暗さ, zw = 傾き, col = 殻の明暗
+uniform int uSeedB;
+vec4 barnacle(vec2 p, out float tone) {
+  tone = 1.0; ivec2 M = textureSize(tBedM, 0); vec4 o = vec4(0.0);
+  for (int k = 0; k < 2; k++) {
+    float n = k == 0 ? 170.0 : 270.0; ivec2 per = ivec2(0, int(n)); vec2 q = (p + vec2(2.0, 1.0)) * n * 0.5; ivec2 b = ivec2(floor(q)), id = b; vec2 f = q - vec2(b), d = vec2(9.0);
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { ivec2 c = wrapCell(b + ivec2(i, j), per); vec2 e = vec2(i, j) + 0.5 + (hash3(c, uSeedB + 24 + k).xy - 0.5) * 0.8 - f; if (dot(e, e) < dot(d, d)) { d = e; id = c; } }
+    vec3 br = hash3(id, uSeedB + 26 + k); vec2 cu = toUV(p + d * 2.0 / n); ivec2 ct = ivec2(floor(vec2(cu.x, fract(cu.y)) * vec2(M))); float v = texelFetch(tBedM, clamp(ct, ivec2(0), M - 1), 0).x * 2.0 - 1.0 - 0.45 * br.z; if (abs(v) > 0.03 && abs(v - 0.5) > 0.03) continue; // 中心の番号が合うものだけ
+    float R = mix(0.34, 0.50, br.y), w = clamp(gPx * n * 0.5 / R, 0.02, 0.5), an = atan(d.y, d.x), t = length(d) / R * (1.0 + 0.05 * sin(an * 5.0 + br.x * 40.0)), a = smoothstep(1.0 + 0.5 * w, 1.0 - 0.5 * w, t); if (a <= o.x) continue;
+    float sl = t > 0.36 ? -1.0 : t > 0.20 ? 2.2 : 0.0; // 殻の外側は下り、口の縁は内へ下がる
+    o = vec4(a, smoothstep(0.30 + 0.5 * w, 0.30 - 0.5 * w, t), -d / max(length(d), 1e-3) * sl * 0.55 * smoothstep(1.2, 0.3, w)); tone = (0.80 + 0.40 * br.z) * (1.0 - 0.28 * smoothstep(0.45, 0.95, cos(an * 6.0 + br.x * 60.0)) * smoothstep(0.35, 0.6, t)) * mix(1.0, 0.72, smoothstep(0.72, 1.0, t)); // 殻板の継ぎ目と、縁の陰
+  }
+  return o;
+}
 Mat groundMat(vec2 p, vec2 uv, float wet, float lod) {
   Mat m; float lb = lodM(1024.0); vec4 bn = textureLod(tBedN, uv, lb); vec4 bm = textureLod(tBedM, uv, lb); float sc = 1.0;
   if (lb < 1.2) { // 種類の番号は混ぜられないので、近傍 4 点の占有率で縁をなめらかにする
@@ -121,7 +136,8 @@ Mat groundMat(vec2 p, vec2 uv, float wet, float lod) {
     a = mix(a, al * (0.6 + 0.8 * d.z), bm.y * 0.80);
     m.rough = 0.88; slope += g * 0.55;
     float id = bm.x * 2.0;
-    if (id > 0.95) { a = id > 1.46 ? vec3(0.115, 0.10, 0.088) : mix(vec3(0.44, 0.415, 0.36), vec3(0.545, 0.515, 0.455), d.z); slope = bn.xy * 0.8; }
+    if (lb < 1.2) { if (bm.x > 0.0) { float tone; vec4 b = barnacle(p, tone); a = mix(a, mix(mix(vec3(0.44, 0.415, 0.36), vec3(0.545, 0.515, 0.455), d.z) * tone, vec3(0.115, 0.10, 0.088), b.y), b.x); slope = mix(slope, textureLod(tBedN, uv, 3.0).xy * 0.8 + g * 0.12 + b.zw, max(b.x, 0.7)); } }
+    else if (id > 0.95) { a = id > 1.46 ? vec3(0.115, 0.10, 0.088) : mix(vec3(0.44, 0.415, 0.36), vec3(0.545, 0.515, 0.455), d.z); slope = bn.xy * 0.8; }
     float sv = smoothstep(0.35, 1.7, sN.z + (d.z - 0.5) * 1.6 + (d2.w - 0.5) * 1.2); if (sv > 0.0) { // 窪みにたまった砂
       vec4 e = DET(p * 4.0 + 0.37, 4.0); vec3 sa = mix(vec3(0.300, 0.255, 0.195), vec3(0.440, 0.385, 0.300), e.z); sa = mix(sa, vec3(0.115, 0.10, 0.09), step(e.w, 0.16 + 0.3 * sB.y) * 0.7); a = mix(a, sa, sv); slope = mix(slope, bn.xy * 0.45 + sN.xy + (e.xy - 0.5) * 1.6, sv); }
     a *= mix(vec3(1.0), vec3(0.60, 0.575, 0.545), wet); m.albedo = a;
