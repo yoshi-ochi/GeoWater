@@ -69,11 +69,11 @@ export const FLOAT_FS = COMMON + NOISE + SCENE_FN + LEAF + /* glsl */`in vec3 vP
 float el(vec3 p, vec3 c, vec3 r) { return length((p - c) / r); }
 void main() {
   ${CUT}
-  vec3 ray = vP - uCam; float dist = length(ray); vec3 V = -ray / dist, n = normalize(vN); vec4 g = texelFetch(tGPos, ivec2(gl_FragCoord.xy), 0); float gd = length(g.xyz - uCam), al = 1.0; vec2 uv = toUV(vP.xz); vec4 s = textureLod(tSurf, uv, 0.0); float murk = uScene == 0 ? 34.0 : 9.0;
+  vec3 ray = vP - uCam; float dist = length(ray); vec3 V = -ray / dist, n = normalize(vN); vec4 g = texelFetch(tGPos, ivec2(gl_FragCoord.xy), 0); float gd = length(g.xyz - uCam), al = 1.0; vec2 uv = toUV(vP.xz); vec4 s = textureLod(tSurf, uv, 0.0); setWater(textureLod(tGround, uv, 0.0).zw); float murk = uScene == 0 ? 34.0 : 9.0, mk = wVeil + wF * wAbs.g;
   if (vP.y < s.w - max(s.z, 0.0) - 0.004) discard; // 砂や岩の中
-  if (g.w > 8.0) { if (vP.y > s.w + 0.003) discard; al = exp(-dist * murk * 0.16); } // 水中の視点
+  if (g.w > 8.0) { if (vP.y > s.w + 0.003) discard; al = exp(-dist * (murk * 0.16 + mk)); } // 水中の視点
   else if (g.w > 6.5) { if (gd < dist - 0.004) discard; }
-  else if (g.w > 0.5 && gd < dist - 0.0012) { if (g.w > 2.5) discard; al = exp(-(dist - gd) * murk) * (1.0 - 0.92 * textureLod(tMap, toUV(g.xz), 1.0).g); } // 水面の下に沈んだ部分は、濁りを通して見える
+  else if (g.w > 0.5 && gd < dist - 0.0012) { if (g.w > 2.5) discard; al = exp(-(dist - gd) * (murk + mk)) * (1.0 - 0.92 * textureLod(tMap, toUV(g.xz), 1.0).g); } // 水面の下に沈んだ部分は、濁りを通して見える
   if (al < 0.02) discard;
   vec3 alb, tr = vec3(0.0); float gloss = 90.0, spec = 0.35, f0 = 0.045, wrapK = 0.25;
   if (uLeaf == 1) {

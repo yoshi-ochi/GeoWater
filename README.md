@@ -15,7 +15,7 @@ http://localhost:5188 を開く。ドラッグで回転、ホイールで拡大�
 
 ## サイトに載せる
 
-`npm run build` で作られる1ファイル(圧縮時 256 KB)を置くだけ。
+`npm run build` で作られる1ファイル(圧縮時 約 300 KB)を置くだけ。
 
 ```html
 <geo-water scene="sand" level="2" view="shore" controls style="display:block;height:420px"></geo-water>
@@ -32,7 +32,9 @@ http://localhost:5188 を開く。ドラッグで回転、ホイールで拡大�
 | `controls` | 付けると視点を操作できる |
 | `quality` | `low` / `medium` / `high`(省略時: スマホは low、PC は medium) |
 | `sun-azimuth` `sun-elevation` | 太陽の向きと高さ(度)。省略時は砂浜が逆光ぎみ、岩礁が横からの光 |
-| `clarity` | 水の透明度 0〜1 |
+| `clarity` | 水の透明度 0〜1(濁りのない海水としての澄み具合) |
+| `plankton` `plankton-color` | プランクトンの濁り。濃さ 0〜1(1 = クロロフィル 1000 mg/m³、目盛りの2乗に比例)と、種類 `green` 緑藻(標準)/ `diatom` 珪藻 / `red` 赤潮 / `milky` 円石藻、または `#rrggbb` |
+| `river` `river-color` | 流れ込んだ河川水の濁り。濃さ 0〜1(1 = 懸濁物 1000 mg/L、同じく2乗)と、種類 `clay` 泥水(標準)/ `red` 赤土 / `gray` 雪解け / `humic` 腐植、または `#rrggbb` |
 | `foam` | 水面の泡の質感。`half` 半々(標準) / `bubble` 粒と穴のある泡(タグ `foam-bubble`) / `cream` なめらかな泡(タグ `foam-cream`) |
 | `settle` | 落ち着いた泡の形。`patch` まだらにちぎれ、砂の上では粒に崩れて消える(標準) / `net` 網目(以前の形。水が引いた所の泡はどちらも地面に留まるので、そこだけタグ `foam-half` の絵と違う) |
 | `sediment` | 砂の巻き上がりの強さ 0〜3(省略時 1、0 で砂なし) |
@@ -52,11 +54,12 @@ scene.add(water);
 water.update(dt, camera); renderer.render(scene, camera);
 ```
 
-`setScene` `setLevel` `setBreaker` `setSun` `setClarity` `setViscosity(海水比)` `setSediment(0〜3)` `setFloats('none'|'leaf'|'duck'|'both')` `setWalls` `reset` `dispose`。奥行きも書き込むので、自分の物体と正しく前後する。例は `examples/`(先に `npm run build`)。
+`setScene` `setLevel` `setBreaker` `setSun` `setClarity` `setViscosity(海水比)` `setSediment(0〜3)` `setPlankton(濃さ, 種類か色)` `setRiver(濃さ, 種類か色)` `setFloats('none'|'leaf'|'duck'|'both')` `setWalls` `reset` `dispose`。奥行きも書き込むので、自分の物体と正しく前後する。例は `examples/`(先に `npm run build`)。
 
 ## 仕組み
 
 - 水: 浅水方程式(256×約288 格子、1コマ17回)。水深、流れ、乾湿の境界、摩擦と粘度を計算する。
+- 濁り: プランクトンと河川水の濃さを流れに乗せて運ぶ(沖から入り、岸へ広がる)。色は塗らず、種類ごとの光の吸収と散乱から求める(2流近似)。薄いと底が染まり、濃いと水そのものの色になる。`water.turbidity` で濃さと見通しの目安を読める。
 - 砕波: 波の前面を沿岸方向256列で追跡し、水面の断面を前へ巻き込ませる。断面の形と速さは、事前に解いた2次元の流体計算(`bake/`)を圧縮した表から引く。砕け方はイリバレン数(海底勾配と波の険しさの比)から決め、砂浜では勾配・周期が連動する。岩礁では地形を変えず、周期と砕け方だけが変わる。
 - 圧縮した流体計算: 砕け方の違う5条件を粒子法(APIC/FLIP、約8〜10万粒)で解き、共通の「型」の足し合わせに分解した(特異値分解)。計算結果 527 MB が 106 KB になる。係数を補間するので、計算していない中間の砕け方や時刻も連続値で引ける。
 - 基質: 浸透、飽和度、毛管帯、薄い水膜を別々に持つ。暗くなる濡れと照る濡れは消える速さが違う。
@@ -83,6 +86,7 @@ water.update(dt, camera); renderer.render(scene, camera);
 node tools/check.mjs sand 16
 node tools/check.mjs rock 16
 node tools/embed-test.mjs
+node tools/murk.mjs sand 2                 # 濁りの広がり方と消え方、任意の色
 node tools/sediment.mjs sand 2 [3,10,30]   # 時刻は省略可。 砂の濃度・底の増減・粒の数
 node tools/fresh.mjs             # 開発サーバーが最新のコードを配信しているか
 ONLY=sand,2,oblique node tools/fps.mjs 1440 900 2   # ONLY を省くと3場面

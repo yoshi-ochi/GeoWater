@@ -4,7 +4,7 @@ const [, , scene = 'sand', sec = 24] = process.argv; const b = await puppeteer.c
 setTimeout(async () => { console.log('時間切れ'); await p.close().catch(() => {}); process.exit(2); }, +(process.env.T || 100) * 1000).unref(); p.setDefaultTimeout(0);
 p.on('pageerror', (e) => console.log('ERR', e.message)); p.on('console', (m) => { if (m.type() === 'error') console.log(m.text().slice(0, 300)); }); let bad = 0;
 try {
-  await p.setViewport({ width: 640, height: 400 }); await p.goto(`http://localhost:5188/shot.html?scene=${scene}&level=1&quality=medium&floats=${process.env.FLOATS || "both"}`); await p.waitForFunction('window.ready');
+  await p.setViewport({ width: 640, height: 400 }); await p.goto(`http://localhost:5188/shot.html?scene=${scene}&level=1&quality=medium${process.env.Q || ""}&floats=${process.env.FLOATS || "both"}`); await p.waitForFunction('window.ready');
   for (const level of (process.env.LEVELS || '1,2,3').split(',').map(Number)) {
     const r = await p.evaluate(async (level, sec) => {
       w.water.setLevel(level); w.water.reset(); let white = 0, black = 0, n = 0, lo = 255, hi = 0, nan = 0, hmax = 0; const R = w.renderer, g = R.getContext();

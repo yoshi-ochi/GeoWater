@@ -244,17 +244,19 @@ void main() {
   outK = vec4((brk * 16.0 + shear * 1.5 + fall * 6.0 + imp * 26.0) * var + edge * (uScene == 0 ? 13.0 : 3.0) + F.y * F.y * (uScene == 1 ? 5.5 : 1.6) * deep, imp * 60.0 + fall * 2.0 + brk * (uScene == 1 ? 5.0 : 2.0), uf);
 }`;
 
-// 基質の含水。G = (間隙飽和度, 表面のぬれ, -, -)
-export const GROUND_FS = COMMON + /* glsl */`
+// 基質の含水と水の濁り。G = (間隙飽和度, 表面のぬれ, プランクトン, 河川水)。濁りは turbidity.js の単位の何倍か
+export const GROUND_FS = COMMON + NOISE + /* glsl */`
 in vec2 vUv; out vec4 outColor;
-uniform sampler2D tState, tGround, tImpact; uniform float uDt, uKs, uDrain, uDry, uSea, uInit; uniform int uScene;
+uniform sampler2D tState, tGround, tImpact; uniform float uDt, uKs, uDrain, uDry, uSea, uInit, uTime; uniform int uScene; uniform vec2 uMurk; // uMurk = 沖から入ってくる濁りの濃さ
+// 入ってくる水のむら。プランクトンは筋状に集まり、河川水は境目のはっきりした塊で来る
+vec2 inflow(vec2 p) { vec2 q = vec2(p.x - 0.045 * uTime, p.y + 1.0); vec2 w = vec2(fbm(q * 1.5 + 0.3, ivec2(0, 3), 3, 0.5, 71), fbm(q * 1.5 + vec2(5.2, 0.0), ivec2(0, 3), 3, 0.5, 72)) - 0.5; float a = fbm(vec2(q.x * 2.0, q.y) * vec2(1.0, 2.0) + 1.3 * w, ivec2(0, 4), 4, 0.55, 73), b = fbm(q * 1.5 + 1.6 * w.yx, ivec2(0, 3), 4, 0.5, 74); return vec2(mix(0.70, 1.30, smoothstep(0.30, 0.70, a)), mix(0.62, 1.22, smoothstep(0.40, 0.58, b))); }
 ivec2 N; vec4 G(ivec2 c) { c.x = clamp(c.x, 0, N.x-1); c.y = (c.y + N.y) % N.y; return texelFetch(tGround, c, 0); }
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy); N = textureSize(tGround, 0);
   vec4 s = texelFetch(tState, c, 0); float z = s.w - uSea;
   // 毛管帯: 地下水面からの高さで決まる平衡飽和度
   float eq = uScene == 0 ? 0.20 + 0.80 * smoothstep(0.085, 0.012, z) : smoothstep(0.03, -0.01, z);
-  if (uInit > 0.5) { outColor = vec4(eq, step(z, 0.0), 0.0, 1.0); return; }
+  if (uInit > 0.5) { outColor = vec4(eq, step(z, 0.0), uMurk * inflow(toWorld(vUv))); return; }
   vec4 g = G(c);
   float nb = 0.25 * (G(c+ivec2(1,0)).x + G(c-ivec2(1,0)).x + G(c+ivec2(0,1)).x + G(c-ivec2(0,1)).x);
   float wet = smoothstep(2e-5, 3e-4, s.x);
@@ -265,7 +267,10 @@ void main() {
   g.x += (nb - g.x) * min(uDt * (uScene == 0 ? 1.1 : 0.25), 0.2) * step(g.x, nb);
   g.y += (wet - g.y) * (1.0 - exp(-uDt / (wet > g.y ? 0.05 : 1.3)));
   float hit = sat(textureLod(tImpact, (vec2(c) + 0.5) / vec2(N), 0.0).g) * (1.0 - wet); g.x += hit * 0.45 * (1.0 - g.x); g.y += hit * 0.5 * (1.0 - g.y); // 飛沫が落ちた所はしみになる
-  outColor = vec4(sat(g.x), sat(g.y), 0.0, 1.0);
+  vec2 m = g.zw; if (s.x > 3e-4 && uMurk.x + uMurk.y + m.x + m.y > 1e-5) { // 流れに乗せて運び、沖と底のかき混ぜで少しずつ入れ替える
+    vec2 u = s.yz / max(s.x, 1e-3); vec4 b = textureLod(tGround, vUv - uDt * u / DOM_SIZE, 0.0); m = b.zw; vec2 p = toWorld(vUv);
+    m += (uMurk * inflow(p) - m) * (1.0 - exp(-uDt * (0.22 + 2.5 * smoothstep(-0.85, -1.0, p.x)))); }
+  outColor = vec4(sat(g.x), sat(g.y), max(m, 0.0));
 }`;
 
 export const COPY_BED_FS = COMMON + /* glsl */`

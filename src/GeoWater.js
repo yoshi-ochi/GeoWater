@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { optics, amount, swatch, visibility, VEIL } from './turbidity.js';
 import { FULLSCREEN_VS } from './shaders/common.js';
 import * as TS from './shaders/terrain.js';
 import * as SS from './shaders/sim.js';
@@ -66,7 +67,7 @@ export class GeoWater extends THREE.Group {
     if (!renderer.extensions.has('EXT_color_buffer_float')) throw new Error('GeoWater: 浮動小数点テクスチャへの描画に未対応の端末です');
     renderer.extensions.get('OES_texture_float_linear');
     this.renderer = renderer;
-    this.opts = { scene: 'sand', level: 2, quality: 'medium', seed: 1, walls: true, clarity: 0.6, sediment: 1, viscosity: 1, exposure: 0.62, maxPixels: 1.0e6, cloud: 0.45, floats: 'none', foam: 'half', settle: 'patch', ...opts }; this._sunAuto = this.opts.sunAzimuth == null && this.opts.sunElevation == null; { const d = SUN[this.opts.scene] || SUN.sand; this.opts.sunAzimuth ??= d[0]; this.opts.sunElevation ??= d[1]; }
+    this.opts = { scene: 'sand', level: 2, quality: 'medium', seed: 1, walls: true, clarity: 0.6, sediment: 1, viscosity: 1, exposure: 0.62, maxPixels: 1.0e6, cloud: 0.45, floats: 'none', foam: 'half', settle: 'patch', plankton: 0, planktonColor: 'green', river: 0, riverColor: 'clay', ...opts }; this._sunAuto = this.opts.sunAzimuth == null && this.opts.sunElevation == null; { const d = SUN[this.opts.scene] || SUN.sand; this.opts.sunAzimuth ??= d[0]; this.opts.sunElevation ??= d[1]; }
     this.q = { ...(QUALITY[this.opts.quality] || QUALITY.medium), ...this.opts.override };
     this.time = 0; this.frame = 0; this.acc = 0; this._waves = []; this._nextWave = 0; this._waveN = 0; this.resolution = 1; this._v2 = new THREE.Vector2();
     { const b = this.opts.breaker, v = b in BREAKERS ? BREAKERS[b].xi : parseFloat(b); this.opts.breaker = Number.isFinite(v) ? v : null; } this.sceneName = this.opts.scene; this._sea();
@@ -100,7 +101,7 @@ export class GeoWater extends THREE.Group {
       tSurf: null, tFoam: null, tFlowUV: null, tFoamK: null, tMap: null, tCurve: null, tJet: null, tGround: null, tBedN: null, tBedM: null, tBedL: null, tDetail: null, tFoamTex: null, tCaustic: null, tSky: null, tSed: null, tSedN: null, tGrain: null, tVol: null, tLaceA: null, tPlA: null, tNoise3: null, tFrA: null, tFrB: null,
       uCam: new THREE.Vector3(), uSun: new THREE.Vector3(0, 1, 0), uSunColor: new THREE.Color(), uAbsorb: new THREE.Vector3(), uScatter: new THREE.Vector3(),
       uGradeLow: new THREE.Vector3(0.050, 0.058, 0.072), uGradeHigh: new THREE.Vector3(0.982, 0.968, 0.940),
-      uTime: 0, uSea: 0, uExposure: 1, uBase: -0.40, uScene: 0, uDebug: 0, uFroth: FOAMS[this.opts.foam] ?? 0.5, uNet: nets(this.opts.settle), uInvModel: new THREE.Matrix4(),
+      uTime: 0, uSea: 0, uExposure: 1, uBase: -0.40, uScene: 0, uDebug: 0, uFroth: FOAMS[this.opts.foam] ?? 0.5, uNet: nets(this.opts.settle), uInvModel: new THREE.Matrix4(), uTurb: 0, uMurkC: new THREE.Vector2(), uPlk: [new THREE.Vector4(), new THREE.Vector4()], uRiv: [new THREE.Vector4(), new THREE.Vector4()],
     });
     this.shared.tNoise3.value = foamNoise(); this._disposables.push(this.shared.tNoise3.value); const wt = waveTextures(); this.shared.tCurve.value = wt.curve; this.shared.tJet.value = wt.jet; this._disposables.push(wt.curve, wt.jet); const WT = { tCurve: wt.curve, tJet: wt.jet };
     this.P = {
@@ -124,7 +125,7 @@ export class GeoWater extends THREE.Group {
       grain: pass(DS.GRAIN_FS, { tPos: null, tVel: null, tSed: null, tSedB: null, tState: null, tSurf: null, tFoam: null, tFlowUV: null, tEddy: null, tBedN: null, uDt: 0, uTime: 0, uStir: 1, uNu: 1e-6, uFrame: 0, uScene: 0 }),
       white: pass(WS.WHITE_FS, { ...WT, tFrA: null, tFrB: null, tPos: null, tVel: null, tState: null, tSurf: null, tFoam: null, tFoamK: null, tFlowUV: null, tMap: null, tEddy: null, tBedN: null, uDt: 0, uTime: 0, uSpray: 1, uFoamGain: 1, uFoamLife: 3, uFrame: 0, uScene: 0 }),
       eddy: pass(WS.EDDY_FS, {}), raft: pass(WS.RAFT_FS, {}), wavelet: pass(WS.WAVELET_FS, { tRip: null, tState: null, tImpact: null, tFoam: null, tEddy: null, uDt: 0, uTime: 0, uFirst: 1 }),
-      ground: pass(SS.GROUND_FS, { tState: null, tGround: null, tImpact: null, uDt: 0, uKs: 0, uDrain: 10, uDry: 30, uSea: 0, uInit: 1, uScene: 0 }),
+      ground: pass(SS.GROUND_FS, { tState: null, tGround: null, tImpact: null, uDt: 0, uKs: 0, uDrain: 10, uDry: 30, uSea: 0, uInit: 1, uScene: 0, uTime: 0, uMurk: new THREE.Vector2() }),
       front: pass(FRONT_FS, { tFrA: null, tFrB: null, tState: null, uDt: 0, uDead: 0, uRock: 0, uFrame: 0, uPlunge: 1, uOnset: 0.5, uTime: 0, uW: [0, 1].map(() => new THREE.Vector4(-100, 0, 0, 1)), uSeedW: new THREE.Vector4() }),
     }; this.P.vol.uniforms.uFroth = this.shared.uFroth; this.P.lace.uniforms.uNet = this.P.stay.uniforms.uNet = this.shared.uNet;
   }
@@ -279,7 +280,7 @@ export class GeoWater extends THREE.Group {
       for (const t of [...this.R.state, this.R.bed0]) this._run('bed', t, { tHeight: tmp.texture, uSea: 0, uScene: s });
       this.renderer.setRenderTarget(null); tmp.dispose();
     });
-    this._bakeLight(); this._applyClarity(); this.reset(false);
+    this._bakeLight(); this._applyClarity(); this._murk('plankton'); this._murk('river'); this.reset(false);
     return this;
   }
   setLevel(l) { this.opts.level = Math.min(3, Math.max(1, l | 0)); if (this.opts.breaker != null) this._reslope(); else this._sea(); return this; }
@@ -297,6 +298,17 @@ export class GeoWater extends THREE.Group {
   /** 落ち着いた泡の形: 'patch' = まだらにちぎれて粒で消える, 'net' = 網目(以前の版) */
   setSettle(k) { this.opts.settle = k === 'net' ? 'net' : 'patch'; this.shared.uNet.value = nets(this.opts.settle); return this; }
   setClarity(c) { this.opts.clarity = c; this._applyClarity(); return this; }
+  /** 植物プランクトンの濁り。v = 0〜1, color = 'green' 緑藻 | 'diatom' 珪藻 | 'red' 赤潮 | 'milky' 円石藻 | '#rrggbb' */
+  setPlankton(v, color) { return this._murk('plankton', v, color); }
+  /** 流れ込んだ河川水の濁り。v = 0〜1, color = 'clay' 泥水 | 'red' 赤土 | 'gray' 雪解け | 'humic' 腐植 | '#rrggbb' */
+  setRiver(v, color) { return this._murk('river', v, color); }
+  /** 濁りの今の値: 濃さ(mg/m³, mg/L)、色の見本、見通せる水の厚み[m] */
+  get turbidity() { const o = this.opts, p = optics('plankton', o.planktonColor), r = optics('river', o.riverColor), a = amount('plankton', o.plankton), b = amount('river', o.river); return { plankton: { ...p, amount: a, swatch: swatch(p) }, river: { ...r, amount: b, swatch: swatch(r) }, visibility: visibility([[p, a / 100], [r, b / 100]]) }; }
+  _murk(kind, v, color) {
+    const o = this.opts; if (v != null && Number.isFinite(+v)) o[kind] = Math.min(1, Math.max(0, +v)); if (color) o[kind + 'Color'] = optics(kind, color).name;
+    const q = optics(kind, o[kind + 'Color']), U = this.shared[kind === 'river' ? 'uRiv' : 'uPlk'].value; U[0].set(...q.a, VEIL * q.b); U[1].set(...q.bb, 0);
+    const m = this.P.ground.uniforms.uMurk.value; m[kind === 'river' ? 'y' : 'x'] = amount(kind, o[kind]) / 100; if (m.x + m.y > 0) this.shared.uTurb.value = 1; return this;
+  }
   setViscosity(v) { this.opts.viscosity = v; return this; }
   /** 砂の巻き上がりやすさ。0 で止まり、1 が標準の砂浜 */
   setSediment(v) { this.opts.sediment = Math.min(3, Math.max(0, +v || 0)); return this; }
@@ -317,6 +329,7 @@ export class GeoWater extends THREE.Group {
     const m = 1 - this.opts.clarity; this.shared.uAbsorb.value.set(0.34 + 1.5 * m, 0.0565 + 1.05 * m, 0.0092 + 1.9 * m); this.shared.uScatter.value.set(0.020 + 0.05 * m, 0.070 + 0.05 * m, 0.072 + 0.02 * m);
   }
   reset(water = true) {
+    { const c = this.shared.uMurkC.value.copy(this.P.ground.uniforms.uMurk.value); this.shared.uTurb.value = c.x + c.y > 0 ? 1 : 0; }
     this.time = 0; this.frame = 0; this.acc = 0; this._waves = []; this._waveN = 0; this._nextWave = 0.9; this._spawn = [];
     if (this._fl) this._fl.init = true; if (water) { this.setScene(this.sceneName); return this; }
     this._guard(() => {
@@ -351,7 +364,8 @@ export class GeoWater extends THREE.Group {
       this.time += dt; this.frame++;
       const st = R.state[0].texture; while (this._spawn.length && this._spawn[0].t - 0.9 <= this.time) { const w = this._spawn.shift(); this.P.front.uniforms.uW.value[w.s].set(w.t, w.d, w.p, w.w); }
       this.P.front.uniforms.uSeedW.value.set(this._waveN * 1.7, this._waveN * 2.9, 0, 0); this._run('front', R.front[1], { tFrA: R.front[0].textures[0], tFrB: R.front[0].textures[1], tState: st, uDead: 0, uRock: s, uFrame: this.frame, uDt: dt, uPlunge: this.sea.plunge, uOnset: this.sea.onset, uTime: this.time }); R.front.reverse(); const fr = { tFrA: R.front[0].textures[0], tFrB: R.front[0].textures[1] };
-      this._run('ground', R.ground[1], { tState: st, tGround: R.ground[0].texture, tImpact: R.impact.texture, uDt: dt, uKs: ph.ks, uDrain: ph.drain, uDry: ph.dry, uInit: 0, uSea: 0, uScene: s }); R.ground.reverse();
+      { const c = this.shared.uMurkC.value, m = this.P.ground.uniforms.uMurk.value; c.lerp(m, 1 - Math.exp(-dt * 0.25)); if (m.x + m.y === 0 && c.x + c.y < 2e-3) { c.set(0, 0); this.shared.uTurb.value = 0; } } // 0 に戻しても、残った濁りが薄まるまで描く
+      this._run('ground', R.ground[1], { tState: st, tGround: R.ground[0].texture, tImpact: R.impact.texture, uDt: dt, uKs: ph.ks, uDrain: ph.drain, uDry: ph.dry, uInit: 0, uSea: 0, uScene: s, uTime: this.time }); R.ground.reverse();
       this._run('foam', R.foam[1], { ...fr, tState: st, tFoam: R.foam[0].textures[0], tFlowUV: R.foam[0].textures[1], tFoamTex: R.foamTex.texture, tBedN: R.bed.textures[0], tSedB: R.sed[0].textures[1], tVol: R.foam[0].textures[3], tEddy: R.eddy.texture, uDt: dt, uTime: this.time, uScene: s }); R.foam.reverse(); const [fF, fU, fK] = R.foam[0].textures;
       this._run('laceSim', R.lace[1], { tLaceA: R.lace[0].texture, tFoamK: fK, tVol: R.foam[0].textures[3], tState: st, tBedN: R.bed.textures[0], tFoam: fF, uDt: dt, uTime: this.time, uScene: s }); R.lace.reverse();
       this._patches(this._pdMat, R.dens); this._run('patchSim', R.patch[1], { tPos: R.patch[0].textures[0], tVel: R.patch[0].textures[1], tLaceA: R.lace[0].texture, tFoamK: fK, tVol: R.foam[0].textures[3], tDens: R.dens.texture, uDt: dt, uFrame: this.frame }); R.patch.reverse();

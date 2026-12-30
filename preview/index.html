@@ -19,6 +19,15 @@
   <div class="row" id="settle" role="group" aria-labelledby="settle-cap"></div>
   <p class="cap" id="floats-cap">水に浮かべる物(押すたびに置き直す)</p>
   <div class="row" id="floats" role="group" aria-labelledby="floats-cap"></div>
+  <details id="murk">
+    <summary>水の濁り <span id="see"></span></summary>
+    <p class="cap" id="plankton-cap">プランクトン</p>
+    <div class="row sw" id="plankton-color" role="group" aria-labelledby="plankton-cap"></div>
+    <label>濃さ <output></output><input type="range" id="plankton" min="0" max="1" step="0.01"></label>
+    <p class="cap" id="river-cap">河川水の流入</p>
+    <div class="row sw" id="river-color" role="group" aria-labelledby="river-cap"></div>
+    <label>濃さ <output></output><input type="range" id="river" min="0" max="1" step="0.01"></label>
+  </details>
   <details>
     <summary>光と水の調整</summary>
     <label>砕け方 <output></output><input type="range" id="xi" min="-1.2" max="1.61" step="0.01"></label>
