@@ -1,0 +1,12 @@
+// 泡の質感の新旧で GPU 時間を比べる: node tools/foamcost.mjs sand|rock 段階 視点 [開始秒]  1つのページの中で交互に切り替えるので、PC が混んでいても比は信用できる
+import puppeteer from 'puppeteer-core'; import fs from 'node:fs'; const [, , sc = 'sand', lv = 2, view = 'close', t0 = 4.4] = process.argv;
+const b = await puppeteer.connect({ browserWSEndpoint: fs.readFileSync('shots/ws.txt', 'utf8'), defaultViewport: null }), p = await b.newPage(); setTimeout(async () => { console.log('時間切れ'); await p.close().catch(() => {}); process.exit(2); }, 57000).unref(); p.setDefaultTimeout(56000); await p.setViewport({ width: 1440, height: 900 });
+try { await p.goto(`http://localhost:${process.env.PORT || 5188}/shot.html?scene=${sc}&level=${lv}&quality=medium`); await p.waitForFunction('window.ready');
+  console.log(sc, lv, view, await p.evaluate(async (view, t0) => { w.setView(view, true); w.advance(t0); const gl = w.renderer.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'), W = w.water, T = { cream: {}, bubble: {} }; let on = false, cur, qs = [];
+    const time = (nm, f) => { if (on) return f(); on = true; const q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); const r = f(); gl.endQuery(ext.TIME_ELAPSED_EXT); qs.push([cur, nm, q]); on = false; return r; };
+    const run = W._run.bind(W); W._run = (...a) => time(a[0], () => run(...a)); const r3 = W.renderer, r4 = r3.render.bind(r3); r3.render = (s, c) => s === W._vScene ? time('厚い泡', () => r4(s, c)) : r4(s, c);
+    for (const k of ['cream', 'bubble']) { cur = k; W.setFoam(k); W._step(1 / 60, W.q.sub); W._compose(); w.draw(); } qs = []; // 準備のぶんは捨てる
+    for (let i = 0; i < 24; i++) { cur = (i + (i >> 1)) & 1 ? 'cream' : 'bubble'; W.setFoam(cur); W._step(1 / 240, 1); W._compose(); w.draw(); if (i % 4 === 3) await new Promise((r) => setTimeout(r, 20)); } gl.flush();
+    for (const [c, n, q] of qs) { while (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) await new Promise((r) => setTimeout(r, 4)); (T[c][n] ??= []).push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6); }
+    const med = (a) => a.sort((x, y) => x - y)[a.length >> 1], out = {}; for (const k of ['cream', 'bubble']) { let s = 0; for (const n in T[k]) { const m = med(T[k][n]) * T[k][n].length / 12; s += m; if (['vol', 'shade', '厚い泡'].includes(n)) (out[k] ??= {})[n] = +m.toFixed(2); } out[k].合計 = +s.toFixed(1); } return JSON.stringify(out); }, view, +t0));
+} finally { await p.close(); b.disconnect(); }

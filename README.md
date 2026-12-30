@@ -33,6 +33,7 @@ http://localhost:5188 を開く。ドラッグで回転、ホイールで拡大�
 | `quality` | `low` / `medium` / `high`(省略時: スマホは low、PC は medium) |
 | `sun-azimuth` `sun-elevation` | 太陽の向きと高さ(度)。省略時は砂浜が逆光ぎみ、岩礁が横からの光 |
 | `clarity` | 水の透明度 0〜1 |
+| `foam` | 水面の泡の質感。`bubble` 粒と穴のある泡(標準) / `cream` なめらかな泡(以前の版。git のタグ `foam-cream` と同じ絵) |
 | `sediment` | 砂の巻き上がりの強さ 0〜3(省略時 1、0 で砂なし) |
 | `seed` | 地形の乱数 |
 | `walls` | `off` で断面を隠す |
@@ -85,6 +86,7 @@ node tools/sediment.mjs sand 2 [3,10,30]   # 時刻は省略可。 砂の濃度�
 node tools/fresh.mjs             # 開発サーバーが最新のコードを配信しているか
 ONLY=sand,2,oblique node tools/fps.mjs 1440 900 2   # ONLY を省くと3場面
 node tools/plume.mjs sand 3 3.6 4.8    # 波の下の縦の流れ(渦の数・縦の速さ・気泡の届く深さ)と、断面の図 shots/plume.png
+node tools/foamcost.mjs sand 2 close   # 泡の質感の新旧で GPU 時間を比べる
 node tools/front2.mjs sand 3 2.8 3.7   # 波の前面の断面(水面の高さ・流速・泡の厚み)
 node tools/adapt.mjs
 node tools/pop.mjs sand 2 4.4      # 泡の模様が急に切り替わっていないか(続く2コマの差)
