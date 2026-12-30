@@ -394,8 +394,8 @@ in vec2 vUv; out vec4 outColor; uniform sampler2D tShade, tPos, tSpr, tFVol; uni
 ` + GRADE + /* glsl */`
 float L(vec4 c) { return dot(c.rgb, vec3(0.299, 0.587, 0.114)) + c.a * 0.4; }
 // 網目: 描画に使う三角形と同じ目。1目が 8 画素より細かくなる遠くでは、2倍ずつ粗い目へなめらかに移す
-float wires(vec2 g) {
-  vec2 fw = max(fwidth(g), 1e-5); float l = log2(max(max(fw.x, fw.y) * 8.0, 1.0)), k = exp2(floor(l)), o = 0.0;
+float wires(vec2 g, vec2 fw) {
+  fw = max(fw, 1e-5); float l = log2(max(max(fw.x, fw.y) * 8.0, 1.0)), k = exp2(floor(l)), o = 0.0;
   for (int i = 0; i < 2; i++) { vec2 q = g / k, f = fw / k; vec3 a = abs(fract(vec3(q, q.x + q.y) + 0.5) - 0.5) / vec3(f, f.x + f.y); o = max(o, smoothstep(1.2, 0.3, min(a.x, min(a.y, a.z))) * (i == 0 ? 1.0 - fract(l) : 1.0)); k *= 2.0; }
   return o;
 }
@@ -416,16 +416,13 @@ void main() {
   vec4 P = textureLod(tPos, vUv, 0.0); if (P.w < 0.5) { vec2 o = r; for (int i = 0; i < 4; i++) { vec4 Q = textureLod(tPos, vUv + o * vec2(i < 2 ? (i == 0 ? 1 : -1) : 0, i < 2 ? 0 : (i == 2 ? 1 : -1)), 0.0); if (Q.w > 0.5) P = Q; } }
   vec4 q = uMVP * vec4(P.xyz, 1.0); gl_FragDepth = P.w > 0.5 ? clamp(q.z / q.w * 0.5 + 0.5, 0.0, 1.0) : 1.0;
   if (uMesh.w > 0.5) { // カーソルを境に、完成画と網目を入れ替える
-    vec2 dl = (vUv - uMesh.xy) / r; float e = uMesh.w > 2.5 ? 1e4 : uMesh.w > 1.5 ? uMesh.z / r.y - length(dl) : -dl.x; // 境目までの画素数。正の側が網目
-    vec3 fn = abs(cross(dFdx(P.xyz), dFdy(P.xyz))); bool top = P.w < 1.5 || P.w > 8.5 || (fn.y > fn.x && fn.y > fn.z);
-    float ln = wires(top ? P.xz / uCell : (fn.x > fn.z ? P.zy : P.xy) / uCell.y) * step(P.w, 10.5) * step(0.5, P.w);
-    vec3 net = mix(col.rgb * 0.42 + vec3(0.040, 0.060, 0.080) * col.a, mix(vec3(0.24, 0.52, 0.62), vec3(0.72, 0.90, 0.78), smoothstep(-0.12, 0.14, P.y)) * col.a, ln * 0.9);
-    col.rgb = mix(col.rgb, net, smoothstep(-0.5, 0.5, e)); col.rgb = mix(col.rgb, vec3(0.86, 0.80, 0.62) * col.a, 0.8 * smoothstep(1.6, 0.6, abs(e)));
-  }
-  if (uMesh.w > 0.5) { // カーソルを境に、完成画と網目を入れ替える
-    vec2 dl = (vUv - uMesh.xy) / r; float e = uMesh.w > 2.5 ? 1e4 : uMesh.w > 1.5 ? uMesh.z / r.y - length(dl) : -dl.x; // 境目までの画素数。正の側が網目
-    vec3 fn = abs(cross(dFdx(P.xyz), dFdy(P.xyz))); bool top = P.w < 1.5 || P.w > 8.5 || (fn.y > fn.x && fn.y > fn.z);
-    float ln = wires(top ? (P.xz + 1.0) / uCell : (fn.x > fn.z ? P.zy : P.xy) / uCell.y) * step(P.w, 10.5) * step(0.5, P.w);
+    vec2 dl = (vUv - uMesh.xy) / r; float e = uMesh.w > 2.5 ? 1e4 : uMesh.w > 1.5 ? uMesh.z / max(r.x, r.y) - length(dl) : -dl.x; // 境目までの画素数。正の側が網目
+    // 内部の解像度が画面より粗くても線がギザギザにならないよう、位置は周りの4点から補間し、傾きもそこから求める
+    vec2 g = vUv / r - 0.5, gf = fract(g); ivec2 gi = ivec2(floor(g)), gm = textureSize(tPos, 0) - 1; vec4 c0 = texelFetch(tPos, clamp(gi, ivec2(0), gm), 0), c1 = texelFetch(tPos, clamp(gi + ivec2(1, 0), ivec2(0), gm), 0), c2 = texelFetch(tPos, clamp(gi + ivec2(0, 1), ivec2(0), gm), 0), c3 = texelFetch(tPos, clamp(gi + 1, ivec2(0), gm), 0);
+    vec4 cw = vec4(c0.w, c1.w, c2.w, c3.w); bool same = all(lessThan(abs(cw - P.w), vec4(0.6))); if (same) P.xyz = mix(mix(c0.xyz, c1.xyz, gf.x), mix(c2.xyz, c3.xyz, gf.x), gf.y);
+    vec3 px = same ? mix(c1.xyz - c0.xyz, c3.xyz - c2.xyz, gf.y) : vec3(1e-3), py = same ? mix(c2.xyz - c0.xyz, c3.xyz - c1.xyz, gf.x) : vec3(1e-3, 0.0, -1e-3); vec2 sc = fwidth(vUv) / r; vec3 fp = abs(px) * sc.x + abs(py) * sc.y;
+    vec3 fn = abs(cross(px, py)); bool top = P.w < 1.5 || P.w > 8.5 || (fn.y > fn.x && fn.y > fn.z);
+    float ln = (top ? wires((P.xz + 1.0) / uCell, fp.xz / uCell) : fn.x > fn.z ? wires(P.zy / uCell.y, fp.zy / uCell.y) : wires(P.xy / uCell.y, fp.xy / uCell.y)) * step(P.w, 10.5) * step(0.5, P.w);
     vec3 net = mix(col.rgb * 0.42 + vec3(0.040, 0.060, 0.080) * col.a, mix(vec3(0.24, 0.52, 0.62), vec3(0.72, 0.90, 0.78), smoothstep(-0.12, 0.14, P.y)) * col.a, ln * 0.9);
     col.rgb = mix(col.rgb, net, smoothstep(-0.5, 0.5, e)); col.rgb = mix(col.rgb, vec3(0.86, 0.80, 0.62) * col.a, 0.8 * smoothstep(1.6, 0.6, abs(e)));
   }
