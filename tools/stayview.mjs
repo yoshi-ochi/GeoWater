@@ -1,0 +1,13 @@
+// 取り残された泡が、画面の上でも動いていないかを確かめる: node tools/stayview.mjs sand|rock 段階 [開始秒 回数 patch|net]
+// 真上から 1/30 秒おきに描き、泡のある地面と、水に乗った泡とで、同じ場所の明るさの変わり方(0〜255)を比べる。留まっていれば地面の側はほぼ 0
+import puppeteer from 'puppeteer-core'; import fs from 'node:fs'; const [, , sc = 'sand', lv = 2, t0 = 6.2, n = 24, st = 'patch'] = process.argv;
+const b = await puppeteer.connect({ browserWSEndpoint: fs.readFileSync('shots/ws.txt', 'utf8'), defaultViewport: null }), p = await b.newPage(); setTimeout(async () => { console.log('時間切れ'); await p.close().catch(() => {}); process.exit(2); }, 57000).unref(); p.setDefaultTimeout(56000); p.on('pageerror', (e) => console.log('ERR', e.message));
+try { await p.setViewport({ width: 900, height: 900 }); await p.goto(`http://localhost:${process.env.PORT || 5188}/shot.html?scene=${sc}&level=${lv}&quality=medium&settle=${st}`); await p.waitForFunction('window.ready');
+  console.log(sc, lv, st, await p.evaluate((t0, n) => {
+    const W = w.water, r = W.renderer, g = r.getContext(); w.setView({ az: 1.57, pol: 0.12, d: 1.5, t: [0.35, 0, 0] }, true); w.draw(); w.advance(t0); w.camera.updateMatrixWorld(); const X = g.drawingBufferWidth, Y = g.drawingBufferHeight, V = w.camera.position.clone();
+    const snap = () => { const m = new Uint8Array(W.R.map.width * W.R.map.height * 4); r.readRenderTargetPixels(W.R.map, 0, 0, W.R.map.width, W.R.map.height, m); w.draw(); const c = new Uint8Array(X * Y * 4); g.readPixels(0, 0, X, Y, g.RGBA, g.UNSIGNED_BYTE, c); return { m, c }; };
+    const N = 260, w_ = W.R.map.width, h_ = W.R.map.height, pts = []; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = (i + 0.5) / N * 2 - 1, z = (j + 0.5) / N * 2 - 1; V.set(x, W.groundAt(x, z), z).project(w.camera); if (Math.abs(V.x) < 0.98 && Math.abs(V.y) < 0.98) pts.push([(((z + 1) / 2 * h_ | 0) * w_ + ((x + 1) / 2 * w_ | 0)) * 4, (((V.y + 1) / 2 * Y | 0) * X + ((V.x + 1) / 2 * X | 0)) * 4]); }
+    const S = [], D = [], L = [], E = [14, -14, 14 * w_, -14 * w_]; // D = 波から約2cm以内。波が手前を横切るので分けて数える
+    let A = snap(); for (let k = 0; k < n; k++) { w.advance(1 / 30); const B = snap(); for (const [q, s] of pts) { if (A.m[q + 1] < 70 || B.m[q + 1] < 70) continue; const d = Math.abs(A.c[s] - B.c[s]); if (A.m[q + 3] > 235 && B.m[q + 3] > 235) (E.some((o) => A.m[q + o * 4 + 3] < 128 || B.m[q + o * 4 + 3] < 128) ? D : S).push(d); else if (A.m[q + 3] < 20 && B.m[q + 3] < 20) L.push(d); } A = B; }
+    const f = (a) => { a.sort((x, y) => x - y); return { 点: a.length, 平均: +(a.reduce((x, y) => x + y, 0) / Math.max(a.length, 1)).toFixed(2), 中央: a[a.length >> 1], 上位5: a[a.length * 0.95 | 0] }; }; return JSON.stringify({ 地面に残った泡: f(S), 波のすぐ縁: f(D), 水に乗った泡: f(L) }); }, +t0, +n));
+} finally { await p.close(); b.disconnect(); }

@@ -34,7 +34,7 @@ http://localhost:5188 を開く。ドラッグで回転、ホイールで拡大�
 | `sun-azimuth` `sun-elevation` | 太陽の向きと高さ(度)。省略時は砂浜が逆光ぎみ、岩礁が横からの光 |
 | `clarity` | 水の透明度 0〜1 |
 | `foam` | 水面の泡の質感。`half` 半々(標準) / `bubble` 粒と穴のある泡(タグ `foam-bubble`) / `cream` なめらかな泡(タグ `foam-cream`) |
-| `settle` | 落ち着いた泡の形。`patch` まだらにちぎれ、砂の上では粒に崩れて消える(標準) / `net` 網目(以前の形。タグ `foam-half` と同じ絵) |
+| `settle` | 落ち着いた泡の形。`patch` まだらにちぎれ、砂の上では粒に崩れて消える(標準) / `net` 網目(以前の形。水が引いた所の泡はどちらも地面に留まるので、そこだけタグ `foam-half` の絵と違う) |
 | `sediment` | 砂の巻き上がりの強さ 0〜3(省略時 1、0 で砂なし) |
 | `seed` | 地形の乱数 |
 | `walls` | `off` で断面を隠す |
@@ -90,6 +90,8 @@ node tools/plume.mjs sand 3 3.6 4.8    # 波の下の縦の流れ(渦の数・�
 node tools/foamcost.mjs sand 2 close   # 泡の質感の新旧で GPU 時間を比べる(BY=settle で、まだら/網目)
 node tools/front2.mjs sand 3 2.8 3.7   # 波の前面の断面(水面の高さ・流速・泡の厚み)
 node tools/adapt.mjs
+node tools/stay.mjs sand 2         # 取り残された泡の模様が何mm動いたか(rock 3 5.0 なら岩礁・荒波を5秒から)
+node tools/stayview.mjs sand 2     # 同じことを最終の画面で確かめる(同じ場所の明るさの変わり方)
 node tools/pop.mjs sand 2 4.4      # 泡の模様が急に切り替わっていないか(続く2コマの差)
 node tools/xt.mjs 名前 sand 2 2.7 4.9  # 波と泡の動きのずれ(位置×時間の図 → shots/名前.jpg)
 node tools/perf.mjs rock 3 medium

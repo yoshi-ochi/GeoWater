@@ -1,0 +1,15 @@
+// 取り残された泡がその場に留まり、減るだけかを確かめる: node tools/stay.mjs sand|rock 段階 [開始秒 間隔秒 回数]
+// 水が引いた所(地図の a > 0.9 が続く区画)で、泡の模様が何mm動いたかを区画ごとの照合で測る。live = 留める前の模様(比較用)
+import puppeteer from 'puppeteer-core'; import fs from 'node:fs'; const [, , sc = 'sand', lv = 2, t0 = 6.2, dt = 0.2, n = 12] = process.argv;
+const b = await puppeteer.connect({ browserWSEndpoint: fs.readFileSync('shots/ws.txt', 'utf8'), defaultViewport: null }), p = await b.newPage(); setTimeout(async () => { console.log('時間切れ'); await p.close().catch(() => {}); process.exit(2); }, 57000).unref(); p.setDefaultTimeout(56000); p.on('pageerror', (e) => console.log('ERR', e.message));
+try { await p.setViewport({ width: 320, height: 200 }); await p.goto(`http://localhost:${process.env.PORT || 5188}/shot.html?scene=${sc}&level=${lv}&quality=medium`); await p.waitForFunction('window.ready');
+  console.log(sc, lv, await p.evaluate((t0, dt, n) => {
+    const W = w.water, r = W.renderer, rd = (t) => { const a = new Uint8Array(t.width * t.height * 4); r.readRenderTargetPixels(t, 0, 0, t.width, t.height, a); return a; }; w.advance(t0); const w_ = W.R.map.width, h_ = W.R.map.height, mm = 2000 / h_, B = 40, M = 14; const res = { map: [], live: [] }; let up = 0, tot = 0, g0 = 0, g1 = 0, A = { map: rd(W.R.map), live: rd(W.R.live) };
+    for (let i = 0; i < n; i++) { w.advance(dt); const N = { map: rd(W.R.map), live: rd(W.R.live) };
+      for (let y = M; y + B + M < h_; y += B) for (let x = M; x + B + M < w_; x += B) { let ok = true, s = 0, s2 = 0; for (let j = 0; j < B && ok; j += 2) for (let k = 0; k < B; k += 2) { const q = ((y + j) * w_ + x + k) * 4; if (A.map[q + 3] < 230 || N.map[q + 3] < 230) { ok = false; break; } const g = A.map[q + 1]; s += g; s2 += g * g; } if (!ok) continue; const m = B * B / 4; if (s2 / m - (s / m) ** 2 < 900) continue; // 模様のある区画だけ
+        for (let j = 0; j < B; j += 2) for (let k = 0; k < B; k += 2) { const q = ((y + j) * w_ + x + k) * 4; tot++; g0 += A.map[q + 1]; g1 += N.map[q + 1]; if (N.map[q + 1] > A.map[q + 1] + 12) up++; }
+        for (const t of ['map', 'live']) { let best = 1e18, bx = 0, by = 0; for (let oy = -M; oy <= M; oy++) for (let ox = -M; ox <= M; ox++) { let e = (ox * ox + oy * oy) * 0.5; for (let j = 0; j < B; j += 4) for (let k = 0; k < B; k += 4) { const d = N[t][((y + j + oy) * w_ + x + k + ox) * 4 + 1] - A[t][((y + j) * w_ + x + k) * 4 + 1]; e += d * d; } if (e < best) { best = e; bx = ox; by = oy; } } res[t].push(Math.hypot(bx, by) * mm); } }
+      A = N; }
+    const st = (a) => { a.sort((x, y) => x - y); return { 中央mm: +(a[a.length >> 1] ?? 0).toFixed(1), 上位5mm: +(a[a.length * 0.95 | 0] ?? 0).toFixed(1), 動いた割合: +(100 * a.filter((v) => v > 2).length / Math.max(a.length, 1)).toFixed(1) + '%' }; };
+    return JSON.stringify({ 区画: res.map.length, 留めた泡: st(res.map), 留めない場合: st(res.live), 増えた画素: (100 * up / Math.max(tot, 1)).toFixed(2) + '%', 残り: `${(g0 / tot / 2.55).toFixed(0)}→${(g1 / tot / 2.55).toFixed(0)}% / ${dt}秒` }); }, +t0, +dt, +n));
+} finally { await p.close(); b.disconnect(); }

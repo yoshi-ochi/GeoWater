@@ -63,7 +63,7 @@ export class GeoWaterElement extends HTMLElement {
     this._from = null; if (this.scale < 1) { this._up = this.scale; set(Math.min(1, this.scale * 1.16)); }
   }
   /** 検証用: 秒数ぶん決定的に進める */
-  advance(sec) { const n = Math.round(sec * 60); const g = this.renderer.getContext(), px = new Uint8Array(4); for (let i = 0; i < n; i++) { this.water._step(1 / 60, this.water.q.sub); if (i % 30 === 29) g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } this.water._compose(); this.draw(); }
+  advance(sec) { const n = Math.round(sec * 60); const g = this.renderer.getContext(), px = new Uint8Array(4); for (let i = 0; i < n; i++) { this.water._step(1 / 60, this.water.q.sub); if (i % 2) this.water._lay(); if (i % 30 === 29) g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } this.water._compose(); this.draw(); }
   draw() { this.orbit.update(1e3); this.water.setView(this.camera); this.renderer.render(this.scene3, this.camera); }
   setView(v, snap) {
     let o = typeof v === 'string' ? (this.water.sceneName === 'rock' && ROCK_VIEWS[v]) || VIEWS[v] : v;

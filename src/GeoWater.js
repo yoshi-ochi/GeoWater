@@ -116,7 +116,7 @@ export class GeoWater extends THREE.Group {
         uWave: Array.from({ length: 5 }, () => new THREE.Vector4(-100, 0, 1, 0)), uWaveB: Array.from({ length: 5 }, () => new THREE.Vector4()) }),
       surface: pass(SS.SURFACE_FS, { tState: null, tBedN: null, tRipple: null, tFlowUV: null, tFoam: null, tMap: null, tRip: null, tVol: null, tSedN: null, uTime: 0, uRipple: 1, uMeniscus: 0.0016 }),
       ripple: pass(SS.RIPPLE_FS, { uTime: 0 }),
-      laceSim: pass(LS.LACE_SIM_FS, { tLaceA: null, tFoamK: null, tVol: null, tState: null, tBedN: null, tFoam: null, uDt: 0, uTime: 0, uScene: 0 }), airSim: pass(AS.AIR_SIM_FS, { tPos: null, tVel: null, tState: null, tFoam: null, tFoamK: null, tFlowUV: null, tEddy: null, tLaceA: null, tPlA: null, tPlB: null, uDt: 0, uTime: 0, uFrame: 0 }), vortSim: pass(PL.VORT_SIM_FS, { tPos: null, tVel: null, tState: null, tFoam: null, tFoamK: null, tPlA: null, tPlB: null, uDt: 0, uFrame: 0 }), plumeSim: pass(PL.PLUME_SIM_FS, { tPlA: null, tPsi: null, tState: null, tFoam: null, tFoamK: null, tLaceA: null, tNoise3: this.shared.tNoise3.value, uDt: 0, uTime: 0, uScene: 0 }), lace: pass(LS.LACE_MAP_FS, { tPos: null, tVel: null, tP0: null, tP1: null, tP2: null, tLaceA: null, tFoamTex: null, tVol: null, tState: null }), patchSim: pass(LS.PATCH_SIM_FS, { tPos: null, tVel: null, tLaceA: null, tFoamK: null, tVol: null, tDens: null, uDt: 0, uFrame: 0 }),
+      laceSim: pass(LS.LACE_SIM_FS, { tLaceA: null, tFoamK: null, tVol: null, tState: null, tBedN: null, tFoam: null, uDt: 0, uTime: 0, uScene: 0 }), airSim: pass(AS.AIR_SIM_FS, { tPos: null, tVel: null, tState: null, tFoam: null, tFoamK: null, tFlowUV: null, tEddy: null, tLaceA: null, tPlA: null, tPlB: null, uDt: 0, uTime: 0, uFrame: 0 }), vortSim: pass(PL.VORT_SIM_FS, { tPos: null, tVel: null, tState: null, tFoam: null, tFoamK: null, tPlA: null, tPlB: null, uDt: 0, uFrame: 0 }), plumeSim: pass(PL.PLUME_SIM_FS, { tPlA: null, tPsi: null, tState: null, tFoam: null, tFoamK: null, tLaceA: null, tNoise3: this.shared.tNoise3.value, uDt: 0, uTime: 0, uScene: 0 }), stay: pass(LS.STAY_FS, { tLive: null, tStay: null, tState: null, tFoamTex: null, tBedN: null, uDt: 0, uFrame: 0 }), lace: pass(LS.LACE_MAP_FS, { tPos: null, tVel: null, tP0: null, tP1: null, tP2: null, tLaceA: null, tFoamTex: null, tVol: null, tState: null }), patchSim: pass(LS.PATCH_SIM_FS, { tPos: null, tVel: null, tLaceA: null, tFoamK: null, tVol: null, tDens: null, uDt: 0, uFrame: 0 }),
       vol: pass(SS.VOL_FS, { tMap: null, tFoamK: null, tVol: null, tFlowUV: null, tNoise3: this.shared.tNoise3.value, uTime: 0 }),
       foam: pass(SS.FOAM_FS, { ...WT, tFrA: null, tFrB: null, tState: null, tFoam: null, tFlowUV: null, tFoamTex: null, tBedN: null, tSedB: null, tVol: null, tEddy: null, tNoise3: this.shared.tNoise3.value, uDt: 0, uTime: 0, uScene: 0 }),
       bedUp: pass(DS.BED_UP_FS, { tState: null, tBed0: null, tSedB: null }),
@@ -126,7 +126,7 @@ export class GeoWater extends THREE.Group {
       eddy: pass(WS.EDDY_FS, {}), raft: pass(WS.RAFT_FS, {}), wavelet: pass(WS.WAVELET_FS, { tRip: null, tState: null, tImpact: null, tFoam: null, tEddy: null, uDt: 0, uTime: 0, uFirst: 1 }),
       ground: pass(SS.GROUND_FS, { tState: null, tGround: null, tImpact: null, uDt: 0, uKs: 0, uDrain: 10, uDry: 30, uSea: 0, uInit: 1, uScene: 0 }),
       front: pass(FRONT_FS, { tFrA: null, tFrB: null, tState: null, uDt: 0, uDead: 0, uRock: 0, uFrame: 0, uPlunge: 1, uOnset: 0.5, uTime: 0, uW: [0, 1].map(() => new THREE.Vector4(-100, 0, 0, 1)), uSeedW: new THREE.Vector4() }),
-    }; this.P.vol.uniforms.uFroth = this.shared.uFroth; this.P.lace.uniforms.uNet = this.shared.uNet;
+    }; this.P.vol.uniforms.uFroth = this.shared.uFroth; this.P.lace.uniforms.uNet = this.P.stay.uniforms.uNet = this.shared.uNet;
   }
 
   _rt(w, h, o = {}) {
@@ -156,7 +156,7 @@ export class GeoWater extends THREE.Group {
       caustic: this._rt(caustic * k, caustic),
       sky: this._rt(512, 512, { mip: true, wrapT: THREE.ClampToEdgeWrapping }),
       white: [0, 1].map(() => this._rt(this.q.grains, this.q.grains, { type: F, count: 2, filter: THREE.NearestFilter })),
-      eddy: this._rt(256, 256, { wrapS: R }), raft: this._rt(512, 512, { type: B, mip: true, wrapS: R }), map: this._rt(this.q.map * k, this.q.map, { type: B, mip: true, aniso: 2 }),
+      eddy: this._rt(256, 256, { wrapS: R }), raft: this._rt(512, 512, { type: B, mip: true, wrapS: R }), map: this._rt(this.q.map * k, this.q.map, { type: B, mip: true, aniso: 2 }), map2: this._rt(this.q.map * k, this.q.map, { type: B, mip: true, aniso: 2 }), live: this._rt(this.q.map * k, this.q.map, { type: B, mip: true }),
       sed: [0, 1].map(() => this._rt(this.q.sed * k, this.q.sed, { type: F, filter: fl, count: 3 })), grain: [0, 1].map(() => this._rt(this.q.sand, this.q.sand, { type: F, count: 2, filter: THREE.NearestFilter })),
       air: [0, 1].map(() => this._rt(this.q.air, this.q.air, { type: F, count: 2, filter: THREE.NearestFilter })),
       vort: [0, 1].map(() => this._rt(PL.VORT, PL.VORT, { type: F, count: 2, filter: THREE.NearestFilter })), psi: this._rt(656, 396, { filter: THREE.NearestFilter }), plume: [0, 1].map(() => this._rt(656, 396, { count: 2 })), // 砕けた波の下の縦の渦と、3次元の気泡の濃さ
@@ -318,7 +318,7 @@ export class GeoWater extends THREE.Group {
     this.time = 0; this.frame = 0; this.acc = 0; this._waves = []; this._waveN = 0; this._nextWave = 0.9; this._spawn = [];
     if (this._fl) this._fl.init = true; if (water) { this.setScene(this.sceneName); return this; }
     this._guard(() => {
-      const r = this.renderer; r.setClearColor(0x000000, 0); for (const t of [...this.R.foam, ...this.R.lace, ...this.R.patch, this.R.dens, ...this.R.white, ...this.R.rip, ...this.R.grain, ...this.R.air, ...this.R.vort, ...this.R.plume, this.R.map, this.R.impact]) { r.setRenderTarget(t); r.clear(true, false, false); } for (const i of [0, 1]) this._run('front', this.R.front[i], { tFrA: null, tFrB: null, uDead: 1 }); for (const v of this.P.front.uniforms.uW.value) v.set(-100, 0, 0, 1);
+      const r = this.renderer; r.setClearColor(0x000000, 0); for (const t of [...this.R.foam, ...this.R.lace, ...this.R.patch, this.R.dens, ...this.R.white, ...this.R.rip, ...this.R.grain, ...this.R.air, ...this.R.vort, ...this.R.plume, this.R.map, this.R.map2, this.R.live, this.R.impact]) { r.setRenderTarget(t); r.clear(true, false, false); } for (const i of [0, 1]) this._run('front', this.R.front[i], { tFrA: null, tFrB: null, uDead: 1 }); for (const v of this.P.front.uniforms.uW.value) v.set(-100, 0, 0, 1);
       for (const t of this.R.sed) this._run('sed', t, { tSed: null, tSedB: null, tBedN: this.R.bed.textures[0], tBedM: this.R.bed.textures[1], uInit: 1, uScene: this.shared.uScene.value });
       for (const t of this.R.ground) this._run('ground', t, { tState: this.R.state[0].texture, tGround: null, uInit: 1, uSea: 0, uScene: this.shared.uScene.value });
     });
@@ -365,11 +365,19 @@ export class GeoWater extends THREE.Group {
       for (let i = 0; i < 2; i++) { this._run('wavelet', R.rip[1], { tRip: R.rip[0].texture, tState: st, tImpact: R.impact.texture, tFoam: fF, tEddy: R.eddy.texture, uDt: dt / 2, uTime: this.time, uFirst: i ? 0 : 1 }); R.rip.reverse(); }
     });
   }
-  _compose() {
-    const R = this.R, L = LEVELS[this.opts.level];
+  /** 泡の地図: 水に乗った泡(live)を描き、取り残された泡は地面に留める(map) */
+  _lay() {
+    const R = this.R;
     this._guard(() => {
       const pk = R.pick.map((t) => t.texture), pu = this._pkMat.uniforms; for (let i = 0; i < 3; i++) { pu.uK.value = i; pu.tP0.value = i ? pk[0] : R.dens.texture; pu.tP1.value = i > 1 ? pk[1] : R.dens.texture; this._patches(this._pkMat, R.pick[i]); }
-      R.map.texture.generateMipmaps = false; this._run('lace', R.map, { tPos: R.patch[0].textures[0], tVel: R.patch[0].textures[1], tP0: pk[0], tP1: pk[1], tP2: pk[2], tLaceA: R.lace[0].texture, tFoamTex: R.foamTex.texture, tVol: R.foam[0].textures[3], tState: R.state[0].texture }); R.map.texture.generateMipmaps = true; this._points(this._mapMat, R.map, false); this._run('ripple', R.ripple, { uTime: this.time }); this._run('vol', R.vol, { tMap: R.map.texture, tFoamK: R.foam[0].textures[2], tVol: R.foam[0].textures[3], tFlowUV: R.foam[0].textures[1], uTime: this.time });
+      R.live.texture.generateMipmaps = false; this._run('lace', R.live, { tPos: R.patch[0].textures[0], tVel: R.patch[0].textures[1], tP0: pk[0], tP1: pk[1], tP2: pk[2], tLaceA: R.lace[0].texture, tFoamTex: R.foamTex.texture, tVol: R.foam[0].textures[3], tState: R.state[0].texture }); R.live.texture.generateMipmaps = true; this._points(this._mapMat, R.live, false);
+      const dt = this.time - (this._layT ?? 0); this._layT = this.time; this._run('stay', R.map2, { tLive: R.live.texture, tStay: R.map.texture, tState: R.state[0].texture, tFoamTex: R.foamTex.texture, tBedN: R.bed.textures[0], uDt: Math.min(Math.max(dt, 0), 0.1), uFrame: this.frame }); [R.map, R.map2] = [R.map2, R.map]; this.shared.tMap.value = R.map.texture;
+    });
+  }
+  _compose() {
+    const R = this.R, L = LEVELS[this.opts.level]; this._lay();
+    this._guard(() => {
+      this._run('ripple', R.ripple, { uTime: this.time }); this._run('vol', R.vol, { tMap: R.map.texture, tFoamK: R.foam[0].textures[2], tVol: R.foam[0].textures[3], tFlowUV: R.foam[0].textures[1], uTime: this.time });
       this._run('surface', R.surf, { tState: R.state[0].texture, tBedN: R.bed.textures[0], tRipple: R.ripple.texture, tFlowUV: R.foam[0].textures[1], tFoam: R.foam[0].textures[0], tMap: R.map.texture, tRip: R.rip[0].texture, tVol: R.foam[0].textures[3], tSedN: R.sed[0].textures[2], uTime: this.time, uRipple: L.ripple });
       const r = this.renderer; r.setRenderTarget(R.caustic); r.setClearColor(0x000000, 0); r.clear(true, false, false); r.render(this._cScene, this._qCam);
     });

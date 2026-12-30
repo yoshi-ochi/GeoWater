@@ -16,6 +16,8 @@ vec2 cycSeed(float t) { vec2 n = floor(t / CYC + vec2(0.0, 0.5)); return fract(n
 // 強く引き伸ばされる所の短い周期の2相: (経過 xy[秒, 中央が0], 張り替え番号の乱数 zw)。毎回別の模様にして、進んでは戻る動きを防ぐ
 #define CYC2 0.42
 vec4 cyc2(float t) { vec2 g = t / CYC2 + vec2(0.0, 0.5); return vec4((fract(g) - 0.5) * CYC2, fract(sin(floor(g) * vec2(12.99, 78.23) + 1.7) * 437.58)); }
+// 泡が地面に取り残された度合い。水が薄く、岸へ寄せていない所で 1 になる。速く流れる膜ほど、薄くなるまで泡を運ぶ
+float stickOf(float h, vec2 u) { float a = mix(3.5e-3, 1.8e-3, smoothstep(0.10, 0.50, length(u))); return smoothstep(a, 0.5 * a, h) * (1.0 - smoothstep(0.10, 0.30, u.x) * smoothstep(1.0e-4, 4.0e-4, h)); }
 vec2 cycAge(float t) { return fract(t / CYC + vec2(0.0, 0.5)) * CYC; }
 // 水中の気泡: TINT = 気泡に散らされて水と砂を通ってきた光の色, WHITE = 気泡そのもの
 #define AIR_TINT (uScene == 0 ? vec3(0.560, 0.462, 0.318) : vec3(0.330, 0.455, 0.420))
@@ -129,9 +131,11 @@ vec4 plume(sampler2D t, vec2 uv, float s) { float l = clamp(s * float(PN.z) - 0.
 export const BEADS_FN = /* glsl */`
 // 粒の模様を運ぶ速さ。前後 9cm でならし、速さが急に変わる所では運ぶ量を抑えて、粒が引き伸ばされないようにする
 vec2 beadFlow(vec2 uv) { const vec2 e = vec2(0.02, 0.0); vec2 a = textureLod(tFoamK, uv - 2.0 * e, 0.0).zw, b = textureLod(tFoamK, uv - e, 0.0).zw, c = textureLod(tFoamK, uv, 0.0).zw, d = textureLod(tFoamK, uv + e, 0.0).zw, f = textureLod(tFoamK, uv + 2.0 * e, 0.0).zw; return (a + 2.0 * b + 3.0 * c + 2.0 * d + f) / (9.0 + 3.0 * (length(f - a) + length(d - b)) / 0.135); }
-vec2 beads(vec2 q, float cs, int sd, float p) {
+// 流れの差で模様の座標が歪んだとき、歪みを打ち消して粒を丸く描くための行列。G = 運ぶ量の傾き
+mat2 unbend(mat2 G) { mat2 J = mat2(1.0) - G; float d = determinant(J); d = d < 0.0 ? min(d, -0.12) : max(d, 0.12); float s = min(sqrt(dot(J[0], J[0]) + dot(J[1], J[1])), 3.0); return mat2(J[1].y, -J[0].y, -J[1].x, J[0].x) / d * max(s * 0.7071, 1.0); }
+vec2 beads(vec2 q, float cs, int sd, float p, mat2 M) {
   vec2 r = vec2(0.0, 0.8), g = mat2(0.80, 0.60, -0.60, 0.80) * q / cs + 0.45 * sin(q.yx / cs * vec2(0.37, 0.31) + float(sd)); float px = gPx / cs, fd = smoothstep(0.55, 0.22, px);
-  if (fd > 0.01) { g.x += 0.5 * mod(floor(g.y), 2.0); vec3 h = hash3(ivec2(floor(g)), sd), h2 = hash3(ivec2(floor(g)), sd + 17); float R = mix(0.12, 0.46, h.z * h.z); vec2 e = (fract(g) - 0.5 - (h.xy - 0.5) * (1.0 - 2.0 * R)) / R; float d = length(e), c = sat((1.0 - d) * R / max(px, 1e-3) + 0.5) * smoothstep(0.0, 0.12, p - h2.x); r = vec2(c, 0.62 + 0.42 * smoothstep(0.35, 0.90, d) + 0.7 * smoothstep(0.42, 0.12, length(e - vec2(-0.25, 0.40)))); }
+  if (fd > 0.01) { g.x += 0.5 * mod(floor(g.y), 2.0); vec3 h = hash3(ivec2(floor(g)), sd), h2 = hash3(ivec2(floor(g)), sd + 17); float R = mix(0.12, 0.46, h.z * h.z); vec2 e = (fract(g) - 0.5 - (h.xy - 0.5) * (1.0 - 2.0 * R)) / R; e = mat2(0.80, 0.60, -0.60, 0.80) * (M * (e * mat2(0.80, 0.60, -0.60, 0.80))); float d = length(e), c = sat((1.0 - d) * R / max(px, 1e-3) + 0.5) * smoothstep(0.0, 0.12, p - h2.x); r = vec2(c, 0.62 + 0.42 * smoothstep(0.35, 0.90, d) + 0.7 * smoothstep(0.42, 0.12, length(e - vec2(-0.25, 0.40)))); }
   return mix(vec2(0.07 * p, 0.85), r, fd);
 }
 `;
