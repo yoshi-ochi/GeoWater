@@ -180,7 +180,7 @@ vec3 throughWater(vec3 o, vec3 r, float h, out float path, out vec2 hit, out boo
   vec3 rs = refract(-uSun, vec3(0,1,0), 0.7463); float d = max(textureLod(tSurf, uv, 0.0).z, 0.0); float sp = d / -rs.y;
   vec2 suv = toUV(hit - rs.xz * sp); // 泡が底に落とす影
   float shade = 1.0 - 0.55 * smoothstep(0.05, 0.85, textureLod(tMap, suv, 2.5).g);
-  float ca = textureLod(tCaustic, uv, 0.0).x; ca = mix(1.0, ca, smoothstep(0.002, 0.02, d) * exp(-wVeil * sp)); // 濁った水では光の網もぼける
+  float ca = textureLod(tCaustic, uv, 0.0).x; ca = mix(1.0, ca, (uScene == 1 ? smoothstep(0.008, 0.050, d) : smoothstep(0.002, 0.02, d)) * exp(-wVeil * sp)); // 濁った水では光の網もぼける
   vec3 L = uSunColor * max(dot(m.n, -rs), 0.0) * 0.94 * ca * shade * mix(1.0, bl.x, 0.9) * exp(-wAbs * sp);
   L += irradiance(m.n) * bl.y * 0.90 * mix(1.0, shade, 0.6) * exp(-wAbs * d * 1.2);
   return m.albedo * L;
@@ -225,16 +225,25 @@ in vec2 vUv; out vec4 outColor; uniform sampler2D tPos, tNrm; uniform float uPix
 vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
   vec2 uv = toUV(p);
   vec4 s = textureLod(tSurf, uv, 0.0); float h = mix(s.z, max(s.z, ci.y), cw);
-  vec4 F = textureLod(tFoam, uv, 0.0); vec4 G = textureLod(tGround, uv, 0.0); vec4 bl = textureLod(tBedL, uv, lodM(512.0)); setWater(G.zw);
+  // 水のない岩: 網目は隣の水位につられて動くので、その上の点で模様を決めると岩がちらつく。視線が本当の岩に当たる点を求めて使う
+  float slope = uScene == 1 ? smoothstep(0.30, 0.60, length(textureLod(tBedN, uv, lodM(512.0) + 1.0).xy)) : 0.0, lim = mix(0.012, 0.034, slope); // lim = これより薄い水は、岩に張り付いた膜として扱う
+  vec3 rp = vPos; // 岩の模様と照りを決める点。膜の厚みによらず、必ず岩の上に置く
+  if (uScene == 1 && h < lim && cw < 0.01) { vec3 d = normalize(vPos - uCam), q; float l = length(vPos - uCam), t0 = (floor(l / 0.008) - 5.0) * 0.008 - l, a = t0, fa = 0.0, b = 9.0, fb = 0.0, u = t0, fu = 0.0; // 刻みはカメラからの距離で固定する。網目が動いても調べる点が変わらず、細い稜線に当たったり外れたりしない
+    for (int i = 0; i < 12 + uZero2; i++) { float t = t0 + 0.008 * float(i); q = vPos + d * t; float e = q.y - bedH(q.xz); if (e <= 0.0 && fu > 0.0 && abs(t - 0.004) < abs(b - 0.004)) { a = u; fa = fu; b = t; fb = e; } if (t > 0.0 && b < 1.0) break; u = t; fu = e; } // 岩に入る区間のうち、今の位置に一番近いものを選ぶ
+    if (b < 1.0) { for (int i = 0; i < 4; i++) { float t = mix(a, b, clamp(fa / max(fa - fb, 1e-7), 0.1, 0.9)); q = vPos + d * t; float e = q.y - bedH(q.xz); if (e <= 0.0) { b = t; fb = e; } else { a = t; fa = e; } }
+      q = vPos + d * mix(a, b, fa / max(fa - fb, 1e-7)); if (abs(q.z) < 0.999 && q.x > -1.249 && q.x < 0.999) { rp = q; vPos = mix(vPos, q, smoothstep(lim, lim * 0.4, h)); p = vPos.xz; uv = toUV(p); } } }
+  vec4 F = textureLod(tFoam, uv, 0.0); vec2 ru = toUV(rp.xz); vec4 G = textureLod(tGround, ru, 0.0); vec4 bl = textureLod(tBedL, ru, lodM(512.0)); setWater(G.zw);
   vec3 V = normalize(uCam - vPos);
   // ---- ぬれと水膜は別々に扱う(暗化は長く、照りは水膜がある間だけ) ----
-  vec4 dt = DET(p * 4.0, 4.0);
+  vec4 dt = DET(rp.xz * 4.0, 4.0);
   float wetSoft = sat(G.x + (dt.z - 0.5) * 0.16 * (1.0 - abs(2.0 * G.x - 1.0)));
   float grain = uScene == 0 ? 0.00042 : 0.00020;
   float cover = smoothstep(grain * 0.25, grain * 1.9, h + (0.5 - dt.z) * grain * 0.9);
-  bool bare = cover < 0.999 || h < 0.004; Mat m; m.albedo = vec3(0.0); m.n = vec3(0.0, 1.0, 0.0); m.rough = 1.0; if (bare) m = groundMat(p, uv, max(wetSoft, cover), -1.0);
+  if (slope > 0.0) cover = mix(cover, smoothstep(0.008, 0.034, h), slope); // 岩の斜面: 数mmの水では空を映さず、ぬれた岩のまま見せる。水面の見え方は厚みとともに徐々に出す
+  bool bare = cover < 0.999 || h < (uScene == 1 ? lim : 0.004); Mat m; m.albedo = vec3(0.0); m.n = vec3(0.0, 1.0, 0.0); m.rough = 1.0; if (bare) m = groundMat(rp.xz, ru, max(wetSoft, cover), -1.0);
   vec3 Nw = normalize(vec3(-s.x, 1.0, -s.y));
-  if (h < 0.004) Nw = normalize(mix(m.n, Nw, smoothstep(0.0, 0.0022, h) * 0.75 + 0.25));
+  if (uScene == 1) { cover *= smoothstep(0.0, 0.0010, h); if (h < lim) { float e = smoothstep(0.001, lim, h); vec2 bs = textureLod(tBedN, ru, lodM(1024.0) + 2.5).xy; Nw = normalize(mix(normalize(vec3(-bs.x, 1.0, -bs.y)), Nw, e)); nvar *= e; } /* 膜は細かな凹凸を埋めるので、なめらかにした岩の向きを使う */ } // 岩の薄い水: 照りの向きは岩に合わせ、揺れる水面の傾きを使わない
+  else if (h < 0.004) Nw = normalize(mix(m.n, Nw, smoothstep(0.0, 0.0022, h) * 0.75 + 0.25));
   if (cw > 0.0) { // 巻き込む面では計算した向きに、細かなさざ波だけを足す
     vec2 rq = abs(cn.x) > abs(cn.y) ? vec2(vPos.y - uTime * 0.25, p.y) : vec2(vPos.x, p.y); vec4 r = textureLod(tFoamTex, rq * 1.5, 3.5), r2 = textureLod(tFoamTex, (rq + vec2(0.004, 0.0)) * 1.5, 3.5), r3 = textureLod(tFoamTex, (rq + vec2(0.0, 0.004)) * 1.5, 3.5); vec3 c2 = normalize(cn + vec3(r.w - r2.w, 0.0, r.w - r3.w) * 0.9); if (dot(c2, V) < 0.0) c2 = -c2; Nw = normalize(mix(Nw, c2, smoothstep(0.0, 0.35, cw)));
   }
@@ -288,11 +297,12 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
   }
   vec3 col = dryC; float path = 0.0; vec2 hit = p; bool esc;
   if (cover > 0.001) {
-    vec3 R = refract(-V, Nw, 1.0 / 1.34);
+    vec3 R = refract(-V, Nw, 1.0 / 1.34); float rk = uScene == 1 ? smoothstep(lim * 0.9, lim * 2.0, h) : 1.0; if (rk < 1.0) R = normalize(mix(-V, R, rk)); // 岩の薄い水: 浅いほど屈折を弱め、下の岩が揺れて見えないようにする
     vec3 under;
     if (cw > 0.60) under = vec3(0.0); else if (h > 0.0025) {
       under = throughWater(vPos, R, h, path, hit, esc);
       if (esc) { under = (wSca * 0.8 + (1.0 - wF) * mix(vec3(0.13, 0.17, 0.165), vec3(0.20, 0.185, 0.13), uScene == 0 ? 1.0 : 0.25)) * (irradiance(vec3(0,1,0)) + uSunColor * uSun.y * 0.45) * 0.62; path = min(path, 0.12); }
+      if (uScene == 1 && h < lim) under = mix(m.albedo * (uSunColor * ndl * bl.x + irr) * 0.96, under, smoothstep(lim * 0.2, lim, h)); // 境目をつくらない
     } else under = m.albedo * (uSunColor * ndl * bl.x + irr) * 0.96;
     // 吸収と散乱(濁り・水中の気泡)
     if (wF > 0.0) bl = mix(bl, 0.5 + 0.5 * textureLod(tBedL, uv, 5.0), wF * (1.0 - exp(-2.5 * (wAbs.g + wVeil) * h))); // 底の凹凸の陰は、濁った水の明るさには出ない
@@ -326,8 +336,8 @@ vec3 shadeSurface(vec3 vPos, vec2 p, float nvar, float cw, vec3 cn, vec2 ci) {
     col = mix(dryC, water, cover);
   }
   // ぬれた岩: 薄い水膜が細かな凹凸をなぞり、面の粒ごとに日差しと空を返す。粒の大きさは画素に合わせて2段を混ぜるので、離れても潰れたり、ちらついたりしない
-  if (uScene == 1 && bare) { float film = smoothstep(0.35, 0.95, max(wetSoft, cover)) * smoothstep(0.0045, 0.0012, h); if (film > 0.01) {
-    vec2 bs = textureLod(tBedN, uv, 1.0).xy, q = length(bs) < 1.0 ? p : vec2(abs(bs.x) > abs(bs.y) ? p.y : p.x, vPos.y); q += 0.0045 * (dt.xy - 0.5) + 0.0022 * sin(q.yx * 310.0 + 9.0 * dt.w); float L = log2(max(gPx * 2.0, 0.0018) / 0.0018), l0 = floor(L), lf = L - l0; vec3 H = normalize(V + uSun), gl = vec3(0.0);
+  if (uScene == 1 && bare) { float film = smoothstep(0.35, 0.95, max(wetSoft, cover)) * mix(smoothstep(0.0045, 0.0012, h), 1.0 - cover, slope); if (film > 0.01) {
+    vec2 bs = textureLod(tBedN, ru, 1.0).xy, q = length(bs) < 1.0 ? rp.xz : vec2(abs(bs.x) > abs(bs.y) ? rp.z : rp.x, rp.y); q += 0.0045 * (dt.xy - 0.5) + 0.0022 * sin(q.yx * 310.0 + 9.0 * dt.w); float L = log2(max(gPx * 2.0, 0.0018) / 0.0018), l0 = floor(L), lf = L - l0; vec3 H = normalize(V + uSun), gl = vec3(0.0);
     for (int i = 0; i < 2; i++) { float cs = 0.0018 * exp2(l0 + float(i)), wi = i == 0 ? 1.0 - lf : lf; vec2 g = mat2(0.80, 0.60, -0.60, 0.80) * q / cs + 0.5 * sin(q.yx / cs * 0.37 + float(i)); g.x += 0.5 * mod(floor(g.y), 2.0); ivec2 id = ivec2(floor(g)); int sd = 40 + int(l0) + i; vec3 r = hash3(id, sd), r2 = hash3(id, sd + 31); vec2 o = fract(g) - 0.5 - (r.xy - 0.5) * 0.62, t = r2.xy + r2.yz - 1.0;
       vec3 nn = normalize(m.n + vec3(t.x, 0.35 * (r.z - 0.5), t.y) * 0.85); o.x *= 0.7 + 0.8 * r2.z; float rr = mix(0.14, 0.46, r.z * r.z), spot = smoothstep(rr, rr * 0.35, length(o)) * wi * step(0.18, r2.y), su = pow(max(dot(nn, H), 0.0), 120.0) * step(0.0, dot(nn, uSun));
       gl += spot * (uSunColor * bl.x * su * 1.10 + skyL(reflect(-V, nn), 3.0) * mix(bl.y, 1.0, 0.25) * mix(0.45, 1.0, bl.x) * fresnelW(max(dot(nn, V), 0.0)) * 2.6); }

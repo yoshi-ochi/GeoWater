@@ -41,8 +41,8 @@ export const QUALITY = {
 };
 
 const PHYS = {
-  0: { g: 9.81, nu: 1.05e-6, cf: 0.009, ks: 2.6e-4, retain: 1.2e-4, evap: 2e-6, drain: 14, dry: 38, foamLife: 3.4, stir: 2.2 },
-  1: { g: 9.81, nu: 1.05e-6, cf: 0.016, ks: 0, retain: 2.2e-4, evap: 9e-6, drain: 20, dry: 26, foamLife: 3.8, stir: 1.2 },
+  0: { g: 9.81, nu: 1.05e-6, cf: 0.009, ks: 2.6e-4, retain: 1.2e-4, evap: 2e-6, drain: 14, dry: 7200, foamLife: 3.4, stir: 2.2 },
+  1: { g: 9.81, nu: 1.05e-6, cf: 0.016, ks: 0, retain: 2.2e-4, evap: 9e-6, drain: 20, dry: 7200, foamLife: 3.8, stir: 1.2 },
 };
 
 // 砂の 3 つの粒径[mm]と、巻き上げに占める割合

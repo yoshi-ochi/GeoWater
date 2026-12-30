@@ -83,9 +83,9 @@ void main() {
   u /= 1.0 + uDt * fr;
   // 付着: 保持厚より薄い膜は毛管力で止まる
   u *= smoothstep(uRetain * 0.35, uRetain, h);
-  if (uKs == 0.0 && h < 0.006) { // 岩: 薄い膜の縁は表面張力で留まる。押す力が弱いうちは岩を登らない(寄せる波の速い水は越えていく)
+  if (uKs == 0.0 && h < 0.012) { // 岩: 薄い膜の縁は表面張力で留まる。押す力が弱いうちは岩を登らない(寄せる波の速い水は越えていく)
     vec2 gb = vec2((E.y - E.x) - (W.y - W.x), (NN.y - NN.x) - (S.y - S.x)) * 0.5 * idx; float gl = length(gb), up = dot(u, gb) / max(gl, 1e-4);
-    if (up > 0.0) u -= gb / max(gl, 1e-4) * up * smoothstep(0.25, 0.80, gl) * smoothstep(0.006, 0.002, h) * smoothstep(0.22, 0.08, up); }
+    if (up > 0.0) u -= gb / max(gl, 1e-4) * up * smoothstep(0.25, 0.60, gl) * smoothstep(0.012, 0.005, h) * smoothstep(0.50, 0.25, up); }
   sp = length(u); if (sp > 2.4) u *= 2.4 / sp;
   // 浸透: 乾いた砂ほど速く吸う
   float s = texelFetch(tGround, c, 0).x;
@@ -131,10 +131,11 @@ void main() {
   N = textureSize(tState, 0);
   vec2 g = vUv * vec2(N) - 0.5; ivec2 b = ivec2(floor(g)); vec2 f = g - vec2(b);
   vec4 wx = wB(f.x), wy = wB(f.y), dx = dB(f.x), dy = dB(f.y);
+  float cs = uScene == 1 ? smoothstep(0.30, 0.60, length(textureLod(tBedN, vUv, log2(float(textureSize(tBedN, 0).y) / 256.0)).xy)) : 0.0; // 岩の斜面の度合い
   float W = 0.0, E = 0.0, Hs = 0.0; vec2 dW = vec2(0.0), dE = vec2(0.0), dH = vec2(0.0); vec2 M = vec2(0.0);
   for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
     vec4 s = T(b + ivec2(i - 1, j - 1));
-    float wet = smoothstep(2e-5, 1e-3, s.x);
+    float wet = mix(smoothstep(2e-5, 1e-3, s.x), smoothstep(4e-3, 2e-2, s.x), cs); // 岩の斜面: 残った膜の高さを水位に数えると、水面が膜につられて岩を登る。深さのある水だけから水位を決める
     float w = wx[i] * wy[j]; vec2 d = vec2(dx[i] * wy[j], wx[i] * dy[j]);
     float eta = s.x + s.w;
     W += w * wet; E += w * wet * eta; Hs += w * s.x; M += w * s.yz;
@@ -142,7 +143,7 @@ void main() {
   }
   float idx = float(N.y) / 2.0; dW *= idx; dE *= idx; dH *= idx;
   vec4 bed = textureLod(tBedN, vUv, 0.0); { vec4 sn = texture(tSedN, vUv); bed.z += sn.z * 1e-3; bed.xy += sn.xy; } // 積もった砂・削れた砂
-  float h = 0.0; vec2 sl = bed.xy;
+  float h = 0.0, thick = 1.0; vec2 sl = bed.xy;
   float bs0 = length(bed.xy), jz = jumpAt(vUv).z * smoothstep(0.8, 0.35, bs0);
   if (Hs > 1e-6 || jz > 0.01) {
     // 溜まった水は平らな水面として岩と交差させ、薄い膜は底面に沿わせる
@@ -162,6 +163,8 @@ void main() {
     float hm = sqrt(hf * (hf + 2.0 * men)); sf += dH * ((hf + men) / max(hm, 1e-5) - 1.0); hf = hm;
     if (hp <= 0.0) { hp = min(hf, 3e-4); dEta = bed.xy; }
     h = mix(hf, hp, pool); sl = mix(sf, dEta, pool);
+    if (uScene == 1) { // 岩の斜面: 薄い水は面として描かない(ぬれた岩の照りだけで見せる)。水面は、深さのある水が平らに岩へ当たる所で終わる
+      thick = mix(1.0, smoothstep(0.01, 0.12, W), cs); h = mix(h, hp, cs) * thick; h *= mix(1.0, smoothstep(0.003, 0.016, h), cs); thick *= mix(1.0, smoothstep(0.003, 0.014, h), cs); }
     // 小さなさざ波(流れに乗る)
     vec4 fu = textureLod(tFlowUV, vUv, 0.0); vec4 fo = textureLod(tFoam, vUv, 0.0);
     vec2 p = toWorld(vUv); float ph = fract(uTime / CYC); float k = abs(2.0 * ph - 1.0);
@@ -175,10 +178,13 @@ void main() {
     sl += vec2(rx, rz) / (2.0 * q * DOM_SIZE) * rk; h = max(h + textureLod(tRip, vUv, 0.0).x * rk, h * 0.5);
     // 泡の層は厚みを持って盛り上がる
     float l = 2.6; vec2 m = 5.0 / vec2(textureSize(tMap, 0)); float t0 = textureLod(tMap, vUv, l).r, tx = textureLod(tMap, vUv + vec2(m.x, 0.0), l).r - textureLod(tMap, vUv - vec2(m.x, 0.0), l).r, tz = textureLod(tMap, vUv + vec2(0.0, m.y), l).r - textureLod(tMap, vUv - vec2(0.0, m.y), l).r;
-    float ft = 0.0085 * (1.0 - vol); sl += ft * vec2(tx, tz) / (2.0 * m * DOM_SIZE); h += ft * t0;
+    float ft = 0.0085 * (1.0 - vol) * thick; sl += ft * vec2(tx, tz) / (2.0 * m * DOM_SIZE); h += ft * t0;
   }
   sl = clamp(sl, -3.0, 3.0);
-  if (uKeep > 0.0) { vec4 q = textureLod(tPrev, vUv, 0.0); float d = max(h, q.z), k = uKeep * smoothstep(0.030, 0.012, d) * smoothstep(0.0060, 0.0020, abs(h - q.z)); h = mix(h, q.z, k); sl = mix(sl, q.xy, k); } // 岩の浅い水: 数mmの細かな揺れだけをならし、大きな動きはそのまま通す
+  if (uKeep > 0.0) { vec4 q = textureLod(tPrev, vUv, 0.0);
+    float fall = cs * step(h, q.z); // 岩の斜面で水が引く途中か
+    float d = max(h, q.z), k = uKeep * mix(smoothstep(0.030, 0.012, d) * smoothstep(0.0060, 0.0020, abs(h - q.z)), smoothstep(0.060, 0.025, d) * smoothstep(0.024, 0.010, abs(h - q.z)), cs); h = mix(h, q.z, k); sl = mix(sl, q.xy, k); h *= mix(1.0, smoothstep(0.0005, 0.003, h), fall); } // 岩の浅い水: 数mmの細かな揺れだけをならし、大きな動きはそのまま通す
+  if (uScene == 1) sl = mix(bed.xy, sl, smoothstep(0.0, 0.006, h)); // 水のない岩では、面の傾きも岩そのもの
   outColor = vec4(sl, h, bed.z + h);
 }`;
 
@@ -270,8 +276,9 @@ void main() {
   // 1cm の表層を満たす速さ
   float fill = uScene == 0 ? uKs * (1.0 + 5.0 * (1.0 - g.x)) / (0.38 * 0.004) : 7.0;
   g.x += wet * fill * (1.0 - g.x) * uDt;
-  g.x += (1.0 - wet) * (eq - g.x) * (1.0 - exp(-uDt / (g.x > 0.8 ? uDrain * 0.6 : uDry)));
-  g.x += (nb - g.x) * min(uDt * (uScene == 0 ? 1.1 : 0.25), 0.2) * step(g.x, nb);
+  // 引いた後の照りは水が抜けるだけなので数秒で落ちる。その先は蒸発でしか乾かず、2時間ほどかかる(波の合間には乾かない)
+  float held = max(eq, uScene == 0 ? 0.74 : 0.92); g.x += (1.0 - wet) * (g.x > held ? (held - g.x) * (1.0 - exp(-uDt / (uDrain * 0.6))) : (eq - g.x) * (1.0 - exp(-uDt / uDry)));
+  g.x += max(nb - g.x - (uScene == 0 ? 0.02 : 0.06), 0.0) * min(uDt * (uScene == 0 ? 1.1 : 0.25), 0.2); // しみは数cmで止まる(乾かないので、止めないと全体に広がる)
   g.y += (wet - g.y) * (1.0 - exp(-uDt / (wet > g.y ? 0.05 : 1.3)));
   float hit = sat(textureLod(tImpact, (vec2(c) + 0.5) / vec2(N), 0.0).g) * (1.0 - wet); g.x += hit * 0.45 * (1.0 - g.x); g.y += hit * 0.5 * (1.0 - g.y); // 飛沫が落ちた所はしみになる
   vec2 m = g.zw; if (s.x > 3e-4 && uMurk.x + uMurk.y + m.x + m.y > 1e-5) { // 流れに乗せて運び、沖と底のかき混ぜで少しずつ入れ替える

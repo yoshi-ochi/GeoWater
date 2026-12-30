@@ -39,9 +39,10 @@ uniform int uScene;
 float etaAt(vec2 p) { return textureLod(tSurf, toUV(p), 0.0).w; }
 vec3 curlPos(vec2 p0, float eta, out vec3 info) { // info = (巻き込みの割合, 白さ, 厚み)
   vec3 P = vec3(p0.x, eta, p0.y); info = vec3(0.0, 0.0, 1.0);
+  float on = uScene == 1 ? smoothstep(0.006, 0.024, textureLod(tSurf, toUV(p0), 0.0).z) : 1.0; if (on <= 0.0) return P; // 水のない岩には砕ける波の形を掛けない(弱く掛かるだけでも、乾いた岩が揺れる水面として塗られる)
   for (int s = 0; s < 2; s++) {
     Front f = getFront(s, p0.y); if (f.w < 0.01) continue; float q = curlQ(f, p0.x); if (q <= 0.0 || q >= 1.0) continue;
-    vec2 r = curveAt(q, max(f.e, 0.0), f.P); float W = curlW(f, q), fo = curlFoam(f, q, 1.0);
+    vec2 r = curveAt(q, max(f.e, 0.0), f.P); float W = curlW(f, q) * on, fo = curlFoam(f, q, 1.0);
     vec3 C = vec3(f.x + r.x * f.J, f.yt + r.y * (f.yc - f.yt), p0.y);
     float ah = smoothstep(0.76, 0.90, q); if (ah > 0.0) C.y = mix(C.y, etaAt(vec2(C.x, p0.y)) + r.y * f.J, ah);
     if (fo > 0.01) { // 渦で盛り上がる塊
