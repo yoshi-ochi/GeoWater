@@ -205,6 +205,8 @@ export interface GeoWaterAttributes {
   'sun-elevation'?: number | `${number}`;
   seed?: number | `${number}`;
   walls?: 'off';
+  /** `off` hides the small author credit in the corner */
+  credit?: 'off';
 }
 
 export const SCENES: Readonly<Record<SceneName, number>>;

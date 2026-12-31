@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "description": "Real-time 2 m x 2 m shoreline (sand / rocky reef) water asset for the web",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
+  "author": "miiol",
   "private": true,
   "main": "./dist/geowater.js",
   "exports": {
@@ -22,7 +23,9 @@
   "files": [
     "dist/*.js",
     "dist/posters",
-    "types"
+    "types",
+    "THIRD_PARTY_NOTICES.md",
+    "README.ja.md"
   ],
   "scripts": {
     "dev": "vite --port 5188 --strictPort",

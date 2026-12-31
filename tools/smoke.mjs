@@ -24,6 +24,16 @@ for (const [f, max] of [
 }
 for (const s of ['sand', 'rock'])
   for (const l of [1, 2, 3]) if (!fs.existsSync(`dist/posters/${s}-${l}.webp`)) ok(`posters/${s}-${l}.webp`, false);
+for (const [f, names] of [
+  ['geowater.js', ['miiol', 'Jarzynski']],
+  ['geowater.standalone.js', ['miiol', 'Jarzynski', 'three.js authors']],
+]) {
+  const head = fs.readFileSync('dist/' + f, 'utf8').split('*/')[0];
+  ok(
+    `dist/${f} の著作権表示`,
+    head.startsWith('/*!') && [...names, 'Permission is hereby granted', 'WITHOUT WARRANTY'].every((n) => head.includes(n)),
+  );
+}
 const M = await import('../dist/geowater.js'); // Node で読めること = サーバー側の描画(Next.js など)で落ちないこと
 const dts = fs.readFileSync('types/index.d.ts', 'utf8'),
   typed = [...dts.matchAll(/^export (?:const|function|class) (\w+)/gm)].map((m) => m[1]).sort();
@@ -115,6 +125,7 @@ const open = async (b, attrs, inner = '', media) => {
       w.addEventListener('geowater-error', (e) => (window.err = String(e.detail)));
       document.body.append(w);
       await w.ready.catch(() => {});
+      window.altShown = !!document.getElementById('alt') && !document.getElementById('alt').hidden; // 最初の1枚が描ける前に見る
     },
     attrs,
     inner,
@@ -182,7 +193,7 @@ try {
         new Promise((r) => {
           const t = setInterval(() => f() && (clearInterval(t), r()), 50);
         });
-      const before = !document.getElementById('alt').hidden;
+      const before = altShown;
       await wait(() => w._shown);
       const a = w.water.time;
       await new Promise((r) => setTimeout(r, 700));
@@ -191,7 +202,13 @@ try {
         gone = document.getElementById('alt').hidden;
       w.setAttribute('motion', 'full');
       await wait(() => w.water.time > a);
-      const moves = !w.still;
+      const moves = !w.still,
+        mark = () => w.innerText.includes('miiol'),
+        signed = mark();
+      w.setAttribute('credit', 'off');
+      const unsigned = !mark();
+      w.removeAttribute('credit');
+      const again = mark();
       w.remove();
       return {
         before,
@@ -200,12 +217,13 @@ try {
         still,
         gone,
         moves,
+        credit: signed && unsigned && again,
         clean: !document.getElementById('alt') && w.children.length === 1 && !w.children[0].hidden,
       };
     });
     ok(
-      '動きを減らす設定: 1枚で止まり、motion="full" で動く',
-      r.before && r.same && r.still && r.gone && r.moves && r.clean && !errs.length,
+      '動きを減らす設定: 1枚で止まり、motion="full" で動く。作者表示を消せる',
+      r.before && r.same && r.still && r.gone && r.moves && r.credit && r.clean && !errs.length,
       JSON.stringify(r) + errs,
     );
     await b.close();

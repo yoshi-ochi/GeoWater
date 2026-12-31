@@ -13,12 +13,14 @@ const TEXT = {
     rock: 'Waves on a rocky shore',
   },
 };
+const CREDIT = { text: 'GeoWater © miiol', url: '' }; // url を入れるとリンクになる
 const text = (el) => TEXT[(el.closest('[lang]')?.lang || navigator.language || 'en').startsWith('ja') ? 'ja' : 'en'];
 
 /**
  * <geo-water scene="sand|rock" level="1|2|3" breaker="spilling|plunging|collapsing|surging" view="oblique" quality="low|medium|high" controls></geo-water>
  * 画面外では自動停止し、重い端末では解像度を下げて滑らかさを保つ。
  * OS の「動きを減らす」設定では1枚の静止画として描く(motion="full" で常に動かす、"still" で常に止める)。
+ * 右下に小さく作者を表示する(credit="off" で消せる)。
  * 描けない端末では、中に書いた子要素、poster の画像、同梱の静止画の順に、使えるものを見せる。
  */
 export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
@@ -40,6 +42,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     'river',
     'river-color',
     'mesh',
+    'credit',
     'motion',
     'terrain',
     'terrain-min',
@@ -130,6 +133,22 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     for (const k of this._kids) k.hidden = true;
     this.canvas.style.display = 'block';
     this._hidePoster();
+    this._sign();
+  }
+  // 作者の表示。水が描けているときだけ出す
+  _sign() {
+    this._credit?.remove();
+    this._credit = null;
+    if (!this._shown || !this._on || this.getAttribute('credit') === 'off') return;
+    const e = (this._credit = document.createElement(CREDIT.url ? 'a' : 'span'));
+    if (CREDIT.url) Object.assign(e, { href: CREDIT.url, target: '_blank', rel: 'noopener' });
+    e.className = 'geowater-credit';
+    e.textContent = CREDIT.text;
+    e.style.cssText =
+      'position:absolute;right:6px;bottom:6px;padding:1px 6px;border-radius:3px;font:11px/1.5 system-ui,sans-serif;' +
+      'color:#26343a;background:rgba(238,240,234,.72);text-decoration:none' +
+      (CREDIT.url ? '' : ';pointer-events:none');
+    this.append(e);
   }
   /** 動きを止めて見せているか。motion 属性がなければ OS の設定に従う */
   get still() {
@@ -427,6 +446,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     if (k === 'scene') w.setScene(b);
     if (k === 'level') w.setLevel(+b);
     if (this.still && (k === 'level' || k === 'breaker')) queueMicrotask(() => this.water?.reset()); // 静止画も新しい波で描き直す
+    if (k === 'credit') this._sign();
     if (k === 'motion') this._motion();
     if (k.startsWith('terrain') && !this._land) this._reland();
     else if (k === 'terrain-detail') w.setTerrain(this._land, { detail: this._detail() });
@@ -463,6 +483,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     this._mq?.removeEventListener('change', this._onMotion);
     this._hidePoster();
     this._note?.remove();
+    this._credit?.remove();
     this.canvas?.remove();
     for (const k of this._kids || []) k.hidden = false;
     this._shown = false;

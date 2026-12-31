@@ -86,3 +86,12 @@ CG と分かったもの(Breaking of a wave reaching the beach.ogv)は基準か�
 | 砂れんが消えて平らになる条件 | シールズ数 約0.8〜1.0 | Gemini の回答。論文の実在だけ確認。O'Donoghue et al. (2006) https://doi.org/10.1016/j.coastaleng.2006.06.008 |
 
 論文検索サービス Consensus は利用枠切れのため使っていない。
+
+## ライセンス表示が必要なもの(2026-12-31 に確認)
+
+| 使っているもの | ライセンス | 確認 |
+|---|---|---|
+| three.js(単体版とビュアーに同梱) | MIT | `node_modules/three/LICENSE` |
+| PCG3D(`src/shaders/common.js` の `pcg3`) | MIT、Copyright 2020 Mark Jarzynski & Marc Olano | 配布元の LICENSE と `pcg3d.hlsl` を開き、定数と手順が同じことを確認。https://github.com/markjarzynski/PCG3D |
+
+ほかに配布元の URL や移植の注記があるコードは、`src` を検索した範囲では見つからなかった。全文は `THIRD_PARTY_NOTICES.md`。

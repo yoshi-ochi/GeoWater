@@ -71,6 +71,7 @@ vec4 jumpAt(vec2 uv) {
 }
 `;
 
+// pcg3 は PCG3D(Copyright 2020 Mark Jarzynski & Marc Olano、MIT)を GLSL に移したもの。全文は THIRD_PARTY_NOTICES.md
 export const NOISE = /* glsl */ `
 // 値は常に 0。ループ展開を止めてコンパイルを速くする
 uniform int uZero;
