@@ -30,12 +30,14 @@ vec4 sandHeight(vec2 p) {
   float sub = smoothstep(0.05, -0.35, px);
   float warp = 0.9 * gnoise(S(p, 5.0), P(5.0), uSeed + 11) + 0.35 * gnoise(S(p, 14.0), P(14.0), uSeed + 12);
   float ph = p.x / 0.066 + warp * 1.7;
-  float rip = 1.0 - abs(2.0 * fract(ph) - 1.0); rip = rip * rip * (3.0 - 2.0 * rip);
+  float rip = 1.0 - abs(2.0 * fract(ph) - 1.0);
+  rip = rip * rip * (3.0 - 2.0 * rip);
   rip = sub * 0.0055 * (rip - 0.5) * (0.65 + 0.5 * gnoise(S(p, 6.0), P(6.0), uSeed + 21)); // 動く砂の初めの形として渡す(src/shaders/sand.js)
   if (uUser > 0.5) {
     h = texelFetch(tHeight, ivec2(gl_FragCoord.xy), 0).x;
     rip *= uDetail;
-    h += uDetail * (0.0065 * fbm(S(p, 4.0), P(4.0), 3, 0.5, uSeed + 3) + 0.0030 * fbm(S(p, 11.0), P(11.0), 3, 0.5, uSeed + 4)); // 平らすぎる面では、引き波の筋が櫛のように揃う
+    // 平らすぎる面では、引き波の筋が櫛のように揃う
+    h += uDetail * (0.0065 * fbm(S(p, 4.0), P(4.0), 3, 0.5, uSeed + 3) + 0.0030 * fbm(S(p, 11.0), P(11.0), 3, 0.5, uSeed + 4));
   }
   // 遡上帯のなめらかな凹凸、乾いた上部のざらつき
   float dry = smoothstep(0.55, 0.9, px + 0.1 * gnoise(S(p, 6.0), P(6.0), uSeed + 5));
@@ -46,22 +48,27 @@ vec4 sandHeight(vec2 p) {
   for (int k = 0; k < 3 + uZero; k++) {
     float n = k == 0 ? 16.0 : (k == 1 ? 34.0 : 76.0);
     float prob = k == 0 ? 0.022 : (k == 1 ? 0.040 : 0.075);
-    vec2 q = S(p, n); ivec2 b = ivec2(floor(q));
+    vec2 q = S(p, n);
+    ivec2 b = ivec2(floor(q));
     for (int j = -1; j <= 1 + uZero; j++) for (int i = -1; i <= 1 + uZero; i++) {
       ivec2 id = wrapCell(b + ivec2(i, j), P(n));
-      vec3 r = hash3(id, uSeed + 50 + k); vec3 r2 = hash3(id, uSeed + 60 + k);
+      vec3 r = hash3(id, uSeed + 50 + k);
+      vec3 r2 = hash3(id, uSeed + 60 + k);
       // 打ち上げ線付近に集まる
       vec2 cp = (vec2(b + ivec2(i, j)) + 0.5) * 2.0 / n - vec2(2.0, 1.0);
       float cx = uUser > 0.5 ? beachX(cp) : cp.x;
       float gather = 0.55 + 1.5 * exp(-sq((cx - 0.62) / 0.13)) + 0.5 * exp(-sq((cx - 0.30) / 0.2));
       if (r.z > prob * gather * uDetail) continue;
       vec2 d = q - (vec2(b + ivec2(i, j)) + 0.3 + 0.4 * r.xy);
-      float a = r2.x * 6.283; d = mat2(cos(a), -sin(a), sin(a), cos(a)) * d;
-      float ra = mix(0.13, 0.27, r2.y); d /= ra * vec2(1.0, mix(0.62, 0.95, r2.z));
+      float a = r2.x * 6.283;
+      d = mat2(cos(a), -sin(a), sin(a), cos(a)) * d;
+      float ra = mix(0.13, 0.27, r2.y);
+      d /= ra * vec2(1.0, mix(0.62, 0.95, r2.z));
       float dd = dot(d, d) + 0.18 * gnoise(d * 1.6 + r.xy * 40.0, ivec2(0), uSeed + 71);
       if (dd < 1.0) {
         float dome = pow(1.0 - dd, 0.55) * ra * (2.0 / n) * 0.62;
-        h += dome; mask = 1.0 + r2.x * 0.98;
+        h += dome;
+        mask = 1.0 + r2.x * 0.98;
       }
     }
   }

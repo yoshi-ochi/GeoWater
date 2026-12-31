@@ -42,10 +42,46 @@ http://localhost:5188 を開く。ドラッグで回転、ホイールで拡大�
 | `seed` | 地形の乱数 |
 | `walls` | `off` で断面を隠す |
 | `paused` | 停止 |
+| `terrain` | 自分の地形の画像(白黒)の URL。左が沖、右が岸 |
+| `terrain-min` `terrain-max` | 画像の黒と白の高さ[m]。省略時 -0.25 と 0.15(平均水面が 0) |
+| `terrain-detail` | 地形に重ねる自然な凹凸の強さ 0〜1(省略時 1) |
+| `motion` | 省略時は OS の「動きを減らす」設定に従い、設定されていれば1枚の静止画として描く。`full` 常に動かす / `still` 常に止める |
+| `poster` | 読み込み中と、描けない端末で見せる画像 |
 
 画面外と非表示のタブでは自動で止まる。重いときは内部解像度を自動で下げる。`high` は性能を測っていない。
 
+### 動きを減らす設定と、描けない端末
+
+- 「動きを減らす」設定の人には、波が砕けた瞬間の1枚を見せる。視点は動かせる。再生ボタンを置くなら `motion="full"` を付ける(今の状態は `el.still`、変化は `geowater-motion` で分かる)。
+- WebGL2 などが使えない端末では、タグの中に書いた内容 → `poster` の画像 → 同梱の静止画 → 説明文 の順に、使えるものを見せる。同梱の静止画を使うには、`dist/posters` をスクリプトの隣に置く。
+
+```html
+<geo-water scene="rock"><img src="my-photo.jpg" alt="岩場に寄せる波"></geo-water>
+```
+
+## 自分の地形を渡す
+
+```js
+el.terrain = (x, z) => 0.16 * (x - 0.55 + 0.75 * z * z);      // 高さ[m]を返す関数
+el.terrain = { data, width, height };                         // 高さ[m]の表。1列目が沖、1行目が z = -1
+el.terrain = 'height.png';                                    // 画像(terrain="height.png" と同じ)
+el.terrain = null;                                            // 標準の地形に戻す
+water.setTerrain(source, { detail: 0.5 });                    // three.js に組み込むとき。画像は await loadTerrain(url, { min, max })
+```
+
+- 範囲は 2 m 四方のまま。x は沖 -1 → 岸 1(隠れた造波帯が -1.25 まで)、z は -1〜1、平均水面が 0。
+- 高さは -0.36〜0.40 m に収め、急すぎる崖は崩す。水は z の両端でつながっているので、両端の高さが違うと 15 cm の幅でなだらかにつなぐ。沖の端(x < -1)は波を起こすため 12 cm 以上の深さにする。
+- 質感(砂か岩か)は `scene` で選ぶ。砂れん、小石、割れ目、フジツボは、渡した地形の高さに合わせて付く。
+- 画像は 8bit なので高さが粗い。細かい地形は表で渡す。`water.terrain` で、勾配・汀線の位置・端の食い違いを確かめられる。
+
+## React と TypeScript
+
+型定義を同梱している。JSX で使うときは `import type {} from 'geowater/react'` を1回書く。部品の例は `examples/react/Shore.tsx`、動かすには `npx vite --config examples/react/vite.config.js`(http://localhost:5189)。サーバー側で読み込んでも落ちない(描画はブラウザだけ)。
+
 ## three.js に組み込む
+
+`three` は peerDependencies なので、自分のアプリの three.js(0.188 以上)を使う。
+
 
 ```js
 import { GeoWater } from './geowater.js';
@@ -55,7 +91,7 @@ scene.add(water);
 water.update(dt, camera); renderer.render(scene, camera);
 ```
 
-`setScene` `setLevel` `setBreaker` `setSun` `setClarity` `setViscosity(海水比)` `setSediment(0〜3)` `setPlankton(濃さ, 種類か色)` `setRiver(濃さ, 種類か色)` `setFloats('none'|'leaf'|'duck'|'both')` `setWalls` `reset` `dispose`。奥行きも書き込むので、自分の物体と正しく前後する。例は `examples/`(先に `npm run build`)。
+`setScene` `setLevel` `setBreaker` `setSun` `setClarity` `setViscosity(海水比)` `setSediment(0〜3)` `setPlankton(濃さ, 種類か色)` `setRiver(濃さ, 種類か色)` `setFloats('none'|'leaf'|'duck'|'both')` `setWalls` `setTerrain` `reset` `dispose`。奥行きも書き込むので、自分の物体と正しく前後する。例は `examples/`(先に `npm run build`)。
 
 ## 仕組み
 
@@ -81,12 +117,25 @@ water.update(dt, camera); renderer.render(scene, camera);
 
 ## 検査
 
+```
+npm run lint        # 整形の確認(直すのは npm run format。シェーダーは tools/fmt-glsl.mjs)
+npm run typecheck   # 型定義と React の例
+npm run build && npm test   # 配布物の検査。GPU なしでも動く。GPU を使うなら npm run test:gpu
+```
+
+同じ内容を GitHub Actions でも行う(`.github/workflows/ci.yml`)。
+
+描画と計算を詳しく調べる道具:
+
+
 `npm run dev` と `node tools/browser.mjs` を起動した状態で:
 
 ```
 node tools/check.mjs sand 16
 node tools/check.mjs rock 16
 node tools/embed-test.mjs
+node tools/terrain.mjs                      # 8種の地形で、発散がないかと見え方(shots/terrain.jpg)
+node tools/posters.mjs sand                # 同梱の静止画を作り直す(rock も)
 node tools/murk.mjs sand 2                 # 濁りの広がり方と消え方、任意の色
 node tools/sediment.mjs sand 2 [3,10,30]   # 時刻は省略可。 砂の濃度・底の増減・粒の数
 node tools/fresh.mjs             # 開発サーバーが最新のコードを配信しているか

@@ -215,7 +215,12 @@ try {
     const seen = async (attrs, inner) => {
       const [p] = await open(n, attrs, inner);
       const r = await p.evaluate(async () => {
-        await new Promise((r) => setTimeout(r, 600));
+        for (let k = 0; k < 200; k++) {
+          // 画像が読めるか、代わりの文が出るまで待つ(最長10秒)
+          await new Promise((r) => setTimeout(r, 50));
+          const q = w.querySelector('img');
+          if (window.err && (q ? q.naturalWidth > 0 : w.innerText.trim())) break;
+        }
         const i = w.querySelector('img');
         return {
           err: !!window.err,
