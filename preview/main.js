@@ -1,4 +1,4 @@
-import { VIEWS, BREAKERS, PLANKTON, RIVER, amount, swatch } from '../src/index.js';
+import { VIEWS, BREAKERS, PLANKTON, RIVER, amount, swatch, loadTerrain } from '../src/index.js';
 const $ = (id) => document.getElementById(id),
   w = $('water'),
   q = new URLSearchParams(location.search);
@@ -18,10 +18,16 @@ for (const k of [
   'river',
   'river-color',
   'mesh',
+  'motion',
+  'terrain',
+  'terrain-min',
+  'terrain-max',
+  'terrain-detail',
 ])
   if (q.has(k)) w.setAttribute(k, q.get(k));
 w.addEventListener('geowater-error', () => {
   $('loading').hidden = true;
+  if (!w.water) $('panel').hidden = $('views').hidden = true; // 描けない端末では、静止画だけを見せる
 });
 await w.ready;
 $('loading').hidden = true;
@@ -93,8 +99,50 @@ group(
     [3, '荒波'],
   ],
   water.opts.level,
-  (v) => water.setLevel(v),
+  (v) => w.setAttribute('level', v),
 );
+// 自分の地形を渡す例。画像は、黒 = -25cm、白 = +15cm、左が沖
+const LANDS = {
+  std: null,
+  cove: (x, z) => 0.16 * (x - 0.55 + 0.75 * z * z),
+  isle: (x, z) => -0.13 + 0.2 * Math.exp(-(((x - 0.1) / 0.33) ** 2 + (z / 0.38) ** 2)),
+};
+let land = 'std';
+const lb = group(
+  $('land'),
+  [
+    ['std', '標準'],
+    ['cove', '入り江'],
+    ['isle', '島'],
+    ['file', '画像を選ぶ'],
+  ],
+  w.terrain ? 'file' : 'std',
+  (v) => {
+    if (v === 'file') {
+      lb.forEach((b, i) => b.setAttribute('aria-pressed', ['std', 'cove', 'isle', 'file'][i] === land)); // 選び終えるまでは今のまま
+      $('land-file').click();
+      return;
+    }
+    land = v;
+    w.terrain = LANDS[v];
+    $('land-note').textContent = '';
+  },
+);
+$('land-file').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const u = URL.createObjectURL(f);
+  try {
+    w.terrain = await loadTerrain(u);
+    land = 'file';
+    lb.forEach((b, i) => b.setAttribute('aria-pressed', i === 3));
+    $('land-note').textContent = f.name + '(黒 −25cm、白 +15cm、左が沖)';
+  } catch {
+    $('land-note').textContent = 'この画像は読めませんでした。PNG か JPEG を選んでください';
+  }
+  URL.revokeObjectURL(u);
+  e.target.value = '';
+};
 const nm = (x) => (x < 0.5 ? '崩れ' : x < 2.5 ? '巻き' : x < 3.3 ? '砕け寄せ' : '寄せ上がり');
 const xi = range(
   'xi',
@@ -238,11 +286,21 @@ group(
 $('debug').onchange = (e) => water.setDebug(+e.target.value);
 $('walls').onchange = (e) => water.setWalls(e.target.checked);
 $('reset').onclick = () => water.reset();
-$('play').onclick = () => {
-  const p = w.toggleAttribute('paused');
+const shown = () => {
+  const p = w.still || w.hasAttribute('paused');
   $('play').textContent = p ? '再生' : '一時停止';
   $('play').setAttribute('aria-pressed', p);
+  if (p) $('fps').textContent = '';
 };
+w.addEventListener('geowater-motion', shown);
+$('play').onclick = () => {
+  if (w.still) {
+    w.removeAttribute('paused'); // OS の「動きを減らす」設定でも、本人が押せば動かす
+    w.setAttribute('motion', 'full');
+  } else w.toggleAttribute('paused');
+  shown();
+};
+shown();
 w.addEventListener('geowater-stats', (e) => {
   $('fps').textContent = Math.round(e.detail.fps) + ' fps';
 });

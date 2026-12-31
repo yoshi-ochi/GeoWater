@@ -8,6 +8,8 @@ const HEAD =
 in vec2 vUv; out vec4 outColor;
 uniform float uSlope, uShore; uniform int uSeed, uStage; uniform sampler2D tHeight; // 0: 大きな形, 1: 勾配を整えた後に割れ目・層・肌を刻む
 
+uniform float uUser, uDetail; // uUser = 1 なら tHeight の利用者の地形を土台にする。uDetail = 重ねる自然な凹凸の強さ
+
 // p は m。freq は 2m あたりの整数セル数
 vec2 S(vec2 p, float n) { return (p + vec2(2.0, 1.0)) * n * 0.5; }
 ivec2 P(float n) { return ivec2(0, int(n)); }
@@ -15,6 +17,7 @@ ivec2 P(float n) { return ivec2(0, int(n)); }
 export const SAND_HEIGHT_FS =
   HEAD +
   /* glsl */ `
+float beachX(vec2 p) { return clamp(textureLod(tHeight, toUV(p), 0.0).x / 0.138 + 0.1, -1.25, 1.0); }
 vec4 sandHeight(vec2 p) {
   // 前浜勾配 ~1/8、沖側はやや緩く、上部に弱いバーム
   float x = p.x - 0.045 * sin(PI * p.y + 0.6) - 0.02 * sin(3.0 * PI * p.y + 2.1); // カスプ
@@ -22,15 +25,22 @@ vec4 sandHeight(vec2 p) {
   h += 0.012 * smoothstep(0.55, 0.85, x) - 0.010 * smoothstep(0.9, 1.15, x);
   h += 0.0065 * fbm(S(p, 4.0), P(4.0), 3, 0.5, uSeed + 3);
   // 水中の砂れん(峰は岸に平行、ところどころ分岐)
-  float sub = smoothstep(0.05, -0.35, p.x);
+  // px = 標準の浜での位置。利用者の地形では高さから逆算し、水際や打ち上げ線を地形に合わせる
+  float px = uUser > 0.5 ? beachX(p) : p.x;
+  float sub = smoothstep(0.05, -0.35, px);
   float warp = 0.9 * gnoise(S(p, 5.0), P(5.0), uSeed + 11) + 0.35 * gnoise(S(p, 14.0), P(14.0), uSeed + 12);
   float ph = p.x / 0.066 + warp * 1.7;
   float rip = 1.0 - abs(2.0 * fract(ph) - 1.0); rip = rip * rip * (3.0 - 2.0 * rip);
   rip = sub * 0.0055 * (rip - 0.5) * (0.65 + 0.5 * gnoise(S(p, 6.0), P(6.0), uSeed + 21)); // 動く砂の初めの形として渡す(src/shaders/sand.js)
+  if (uUser > 0.5) {
+    h = texelFetch(tHeight, ivec2(gl_FragCoord.xy), 0).x;
+    rip *= uDetail;
+    h += uDetail * (0.0065 * fbm(S(p, 4.0), P(4.0), 3, 0.5, uSeed + 3) + 0.0030 * fbm(S(p, 11.0), P(11.0), 3, 0.5, uSeed + 4)); // 平らすぎる面では、引き波の筋が櫛のように揃う
+  }
   // 遡上帯のなめらかな凹凸、乾いた上部のざらつき
-  float dry = smoothstep(0.55, 0.9, p.x + 0.1 * gnoise(S(p, 6.0), P(6.0), uSeed + 5));
-  h += 0.0011 * fbm(S(p, 40.0), P(40.0), 4, 0.55, uSeed + 31) * mix(0.55, 2.4, dry);
-  h += dry * 0.0035 * fbm(S(p, 22.0), P(22.0), 3, 0.5, uSeed + 41);
+  float dry = smoothstep(0.55, 0.9, px + 0.1 * gnoise(S(p, 6.0), P(6.0), uSeed + 5));
+  h += uDetail * 0.0011 * fbm(S(p, 40.0), P(40.0), 4, 0.55, uSeed + 31) * mix(0.55, 2.4, dry);
+  h += uDetail * dry * 0.0035 * fbm(S(p, 22.0), P(22.0), 3, 0.5, uSeed + 41);
   // 小石と貝片。mask = 1 + 乱数
   float mask = 0.0;
   for (int k = 0; k < 3 + uZero; k++) {
@@ -41,9 +51,10 @@ vec4 sandHeight(vec2 p) {
       ivec2 id = wrapCell(b + ivec2(i, j), P(n));
       vec3 r = hash3(id, uSeed + 50 + k); vec3 r2 = hash3(id, uSeed + 60 + k);
       // 打ち上げ線付近に集まる
-      float cx = (float(b.x + i) + 0.5) * 2.0 / n - 2.0;
+      vec2 cp = (vec2(b + ivec2(i, j)) + 0.5) * 2.0 / n - vec2(2.0, 1.0);
+      float cx = uUser > 0.5 ? beachX(cp) : cp.x;
       float gather = 0.55 + 1.5 * exp(-sq((cx - 0.62) / 0.13)) + 0.5 * exp(-sq((cx - 0.30) / 0.2));
-      if (r.z > prob * gather) continue;
+      if (r.z > prob * gather * uDetail) continue;
       vec2 d = q - (vec2(b + ivec2(i, j)) + 0.3 + 0.4 * r.xy);
       float a = r2.x * 6.283; d = mat2(cos(a), -sin(a), sin(a), cos(a)) * d;
       float ra = mix(0.13, 0.27, r2.y); d /= ra * vec2(1.0, mix(0.62, 0.95, r2.z));
@@ -110,11 +121,12 @@ vec4 rockHeight(vec2 p) {
   Cell pit = worley(S(p, 30.0), P(30.0), 1.0, uSeed + 17);
   float ph = hash3(pit.id, uSeed + 18).x;
   h -= step(0.70, ph) * 0.0075 * smoothstep(0.42, 0.12, pit.f1);
-  // 潮だまり
+  // 潮だまり(利用者の地形では、くぼみも地形どおりにする)
   vec2 tp = p - vec2(0.42, -0.34);
   float tr = length(tp * vec2(1.0, 0.72)) + 0.05 * gnoise(p * 6.0, ivec2(0), uSeed + 19);
-  float pool = smoothstep(0.30, 0.13, tr);
+  float pool = smoothstep(0.30, 0.13, tr) * (1.0 - uUser);
   h = mix(h, min(h, 0.005 + 0.10 * h), pool);
+  if (uUser > 0.5) h = mix(texelFetch(tHeight, ivec2(gl_FragCoord.xy), 0).x, h, uDetail);
   h = max(h, -0.36);
   // フジツボ帯: 平均水面のすぐ上に群生
   float zone = smoothstep(-0.03, 0.02, h) * smoothstep(0.115, 0.055, h);
@@ -127,7 +139,7 @@ vec4 rockHeight(vec2 p) {
     float n = k == 0 ? 170.0 : 270.0;
     Cell b = worley(S(p, n), P(n), 0.8, uSeed + 24 + k);
     vec3 br = hash3(b.id, uSeed + 26 + k);
-    if (br.x < zone * cl * 0.95) {
+    if (br.x < zone * cl * 0.95 * uDetail) {
       float R = mix(0.34, 0.50, br.y);
       float t = b.f1 / R;
       float cone = smoothstep(1.0, 0.36, t) - 0.75 * smoothstep(0.36, 0.20, t);
@@ -144,6 +156,31 @@ vec4 rockHeight(vec2 p) {
 }
 void main() { outColor = rockHeight(toWorld(vUv)); }
 `;
+
+// 利用者の地形。4mm おきの表を、角の立たない曲面として読む(3次のB-スプライン)
+export const USER_HEIGHT_FS =
+  COMMON +
+  /* glsl */ `
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D tUser;
+vec4 w4(float t) {
+  float s = 1.0 - t;
+  return vec4(s * s * s, 3.0 * t * t * t - 6.0 * t * t + 4.0, 3.0 * s * s * s - 6.0 * s * s + 4.0, t * t * t) / 6.0;
+}
+void main() {
+  ivec2 n = textureSize(tUser, 0);
+  vec2 q = vUv * vec2(n) - 0.5;
+  ivec2 b = ivec2(floor(q));
+  vec4 wx = w4(fract(q.x)), wy = w4(fract(q.y));
+  float h = 0.0;
+  for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+    ivec2 c = b + ivec2(i, j) - 1;
+    c = ivec2(clamp(c.x, 0, n.x - 1), (c.y + n.y) % n.y);
+    h += wx[i] * wy[j] * texelFetch(tUser, c, 0).x;
+  }
+  outColor = vec4(h, 0.0, 0.0, 0.0);
+}`;
 
 // 垂直な崖は上から見た格子では表せず、水も模様も縦に伸びる。場所ごとに決めた最大勾配まで崩しておく
 export const SLOPE_LIMIT_FS =

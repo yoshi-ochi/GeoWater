@@ -18,6 +18,7 @@ import * as PL from './shaders/plume.js';
 import * as FS from './shaders/float.js';
 import { duckMesh } from './duck.js';
 import { foamNoise } from './foam-noise.js';
+import { buildTerrain } from './terrain.js';
 
 const MESHES = ['none', 'split', 'lens', 'all'];
 export const SCENES = { sand: 0, rock: 1 };
@@ -96,9 +97,9 @@ export class GeoWater extends THREE.Group {
   constructor(renderer, opts = {}) {
     super();
     if (!renderer.capabilities.isWebGL2 && renderer.capabilities.isWebGL2 !== undefined)
-      throw new Error('GeoWater: WebGL2 が必要です');
+      throw new Error('GeoWater: WebGL2 is required');
     if (!renderer.extensions.has('EXT_color_buffer_float'))
-      throw new Error('GeoWater: 浮動小数点テクスチャへの描画に未対応の端末です');
+      throw new Error('GeoWater: this device cannot render to float textures (EXT_color_buffer_float)');
     renderer.extensions.get('OES_texture_float_linear');
     this.renderer = renderer;
     this.opts = {
@@ -116,6 +117,8 @@ export class GeoWater extends THREE.Group {
       floats: 'none',
       foam: 'half',
       settle: 'patch',
+      terrain: null,
+      terrainDetail: 1,
       plankton: 0,
       planktonColor: 'green',
       river: 0,
@@ -172,6 +175,7 @@ export class GeoWater extends THREE.Group {
     c.addEventListener('webglcontextrestored', this._onRestore);
     this.setSun(this.opts.sunAzimuth, this.opts.sunElevation, true);
     this._bakeStatic();
+    this._terrain = this._readTerrain(this.opts.terrain);
     this.setScene(this.opts.scene);
     this.setFloats(this.opts.floats);
     this.started = true;
@@ -186,7 +190,8 @@ export class GeoWater extends THREE.Group {
       o.frustumCulled = false;
       sc.add(o);
     };
-    for (const [k, m] of Object.entries(this.P)) if (k !== 'height' + (1 - scene) && !k.startsWith('under')) add(off, m);
+    for (const [k, m] of Object.entries(this.P))
+      if (k !== 'height' + (1 - scene) && !k.startsWith('under') && (k !== 'userHeight' || this.opts.terrain)) add(off, m);
     add(off, this._gMesh.material, this._gMesh.geometry);
     add(off, this._cMesh.material, this._cMesh.geometry);
     add(off, this._vMesh.material, this._vMesh.geometry);
@@ -306,8 +311,9 @@ export class GeoWater extends THREE.Group {
     this._disposables.push(wt.curve, wt.jet);
     const WT = { tCurve: wt.curve, tJet: wt.jet };
     this.P = {
-      height0: pass(TS.SAND_HEIGHT_FS, { uSlope: 0.138, uShore: 0.1, uSeed: 1, uStage: 0, tHeight: null }),
-      height1: pass(TS.ROCK_HEIGHT_FS, { uSeed: 1, uStage: 0, tHeight: null }),
+      userHeight: pass(TS.USER_HEIGHT_FS, { tUser: null }),
+      height0: pass(TS.SAND_HEIGHT_FS, { uSlope: 0.138, uShore: 0.1, uSeed: 1, uStage: 0, tHeight: null, uUser: 0, uDetail: 1 }),
+      height1: pass(TS.ROCK_HEIGHT_FS, { uSeed: 1, uStage: 0, tHeight: null, uUser: 0, uDetail: 1 }),
       relax: pass(TS.SLOPE_LIMIT_FS, { tHeight: null, uStep: 1, uSeed: 1, uMax: 1.5 }),
       normal: pass(TS.TERRAIN_NORMAL_FS, { tHeight: null }),
       light: pass(TS.TERRAIN_LIGHT_FS, { tBedN: null, uSun: S.uSun.value, uScene: 0 }),
@@ -1403,7 +1409,8 @@ export class GeoWater extends THREE.Group {
     this.opts.scene = this.sceneName;
     this.shared.uScene.value = s;
     this.phys = PHYS[s];
-    this.shared.uBase.value = s ? -0.42 : -0.29;
+    const T = this._terrain;
+    this.shared.uBase.value = Math.min(s ? -0.42 : -0.29, T ? Math.max(T.min, -0.36) - 0.06 : 0);
     if (this._sunAuto) {
       this.setSun(...SUN[this.sceneName], true);
       this._sunAuto = true;
@@ -1419,13 +1426,17 @@ export class GeoWater extends THREE.Group {
           depthBuffer: false,
         });
       let tmp = mk();
-      this._run('height' + s, tmp, {
-        uSeed: this.opts.seed * 100,
-        uStage: 0,
-        tHeight: null,
-        ...(s ? {} : { uSlope: this.sea.slope, uShore: this.sea.shore }),
-      });
-      if (s) {
+      const own = { uUser: T ? 1 : 0, uDetail: T ? this.opts.terrainDetail : 1 };
+      if (T) this._run('userHeight', tmp, { tUser: T.texture });
+      else
+        this._run('height' + s, tmp, {
+          uSeed: this.opts.seed * 100,
+          uStage: 0,
+          tHeight: null,
+          ...own,
+          ...(s ? {} : { uSlope: this.sea.slope, uShore: this.sea.shore }),
+        });
+      if (s || T) {
         let t2 = mk();
         const px = bed / 2048,
           relax = (list, m) => {
@@ -1439,10 +1450,10 @@ export class GeoWater extends THREE.Group {
               [tmp, t2] = [t2, tmp];
             }
           };
-        relax([48, 24, 12, 6, 3, 2, 1], 1.35);
-        this._run('height1', t2, { uSeed: this.opts.seed * 100, uStage: 1, tHeight: tmp.texture });
+        relax([48, 24, 12, 6, 3, 2, 1], s ? 1.35 : 1.1);
+        this._run('height' + s, t2, { uSeed: this.opts.seed * 100, uStage: 1, tHeight: tmp.texture, ...own });
         [tmp, t2] = [t2, tmp];
-        relax([3, 2, 1], 2.6);
+        if (s) relax([3, 2, 1], 2.6);
         this.renderer.setRenderTarget(null);
         t2.dispose();
       }
@@ -1473,6 +1484,32 @@ export class GeoWater extends THREE.Group {
     this.reset(false);
     return this;
   }
+  /**
+   * 自分の地形を渡す。source = (x, z) => 高さ[m] の関数、または { data, width, height } の表。null で標準の地形に戻す。
+   * x は沖 -1 → 岸 1、z は -1〜1、平均水面が 0。高さは -0.36〜0.40 m に収める
+   */
+  setTerrain(source, { detail } = {}) {
+    const t = this._readTerrain(source); // 読めない入力なら、ここで止まって元の地形が残る
+    this._terrain?.texture.dispose();
+    this._terrain = t;
+    this.opts.terrain = source || null;
+    if (detail != null) this.opts.terrainDetail = Math.min(1, Math.max(0, +detail || 0));
+    this.setScene(this.sceneName);
+    return this;
+  }
+  /** 渡した地形の要約(高さの範囲、勾配、汀線の位置、手前と奥の端の食い違い)。標準の地形なら null */
+  get terrain() {
+    if (!this._terrain) return null;
+    const { min, max, slope, shore, seam, clamped } = this._terrain;
+    return { min, max, slope, shore, seam, clamped };
+  }
+  _readTerrain(source) {
+    if (!source) return null;
+    const t = buildTerrain(source);
+    if (t.clamped)
+      console.warn(`GeoWater: terrain heights ${t.min.toFixed(2)}..${t.max.toFixed(2)} m were limited to -0.36..0.40 m`);
+    return t;
+  }
   setLevel(l) {
     this.opts.level = Math.min(3, Math.max(1, l | 0));
     if (this.opts.breaker != null) this._reslope();
@@ -1498,11 +1535,11 @@ export class GeoWater extends THREE.Group {
       H = L.H * (rock ? 1.05 : 1),
       L0 = (T) => (9.81 * T * T) / 6.2832;
     let xi = this.opts.breaker,
-      slope = rock ? 0.2 : BASE_SLOPE,
+      slope = this._terrain ? this._terrain.slope : rock ? 0.2 : BASE_SLOPE,
       T = L.T;
     if (xi == null) xi = slope / Math.sqrt(H / L0(T));
     else {
-      if (!rock) slope = BASE_SLOPE * Math.min(1.5, Math.max(0.46, Math.pow(xi / 1.6, 0.55)));
+      if (!rock && !this._terrain) slope = BASE_SLOPE * Math.min(1.5, Math.max(0.46, Math.pow(xi / 1.6, 0.55)));
       T = Math.min(5.2, Math.max(1.8, (xi * Math.sqrt((H * 6.2832) / 9.81)) / slope));
     }
     this.sea = {
@@ -1510,7 +1547,7 @@ export class GeoWater extends THREE.Group {
       slope,
       T,
       H,
-      shore: 0.055 + ((1.6 * Math.max(0, BASE_SLOPE - slope)) / BASE_SLOPE) * 0.55,
+      shore: this._terrain ? this._terrain.shore : 0.055 + ((1.6 * Math.max(0, BASE_SLOPE - slope)) / BASE_SLOPE) * 0.55,
       plunge: ss(0.42, 0.95, xi) * (1 - ss(2.2, 3.5, xi)),
       onset: 0.5 + 8 * ss(3.1, 4.1, xi),
       wide: rock ? 1 : 1 + 1.6 * ss(2.9, 4.1, xi),
@@ -2085,6 +2122,7 @@ export class GeoWater extends THREE.Group {
 
   dispose() {
     this._dead = true;
+    this._terrain?.texture.dispose();
     this.renderer.domElement.removeEventListener('webglcontextrestored', this._onRestore);
     for (const d of this._disposables) d.dispose();
     this._disposables = [];

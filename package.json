@@ -7,27 +7,54 @@
   "private": true,
   "main": "./dist/geowater.js",
   "exports": {
-    ".": "./dist/geowater.js",
-    "./standalone": "./dist/geowater.standalone.js"
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./dist/geowater.js"
+    },
+    "./standalone": {
+      "types": "./types/index.d.ts",
+      "default": "./dist/geowater.standalone.js"
+    },
+    "./react": {
+      "types": "./types/react.d.ts"
+    }
   },
   "files": [
-    "dist"
+    "dist/*.js",
+    "dist/posters",
+    "types"
   ],
   "scripts": {
     "dev": "vite --port 5188 --strictPort",
     "build": "vite build && vite build --mode standalone && vite build --mode site",
     "shot": "node tools/shot.mjs",
     "format": "prettier --write \"src/**/*.js\" preview/main.js vite.config.js && node tools/fmt-glsl.mjs",
-    "lint": "prettier --check \"src/**/*.js\" preview/main.js vite.config.js && node tools/fmt-glsl.mjs --check"
-  },
-  "dependencies": {
-    "three": "^0.188.0"
+    "lint": "prettier --check \"src/**/*.js\" preview/main.js vite.config.js && node tools/fmt-glsl.mjs --check",
+    "typecheck": "tsc -p tsconfig.json",
+    "build:react": "vite build --config examples/react/vite.config.js",
+    "test": "node tools/smoke.mjs",
+    "test:gpu": "node tools/smoke.mjs --gpu"
   },
   "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
     "assemblyscript": "^0.28.21",
     "prettier": "^3.10.3",
     "puppeteer-core": "^25.19.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "sharp": "^0.35.6",
+    "three": "^0.188.0",
+    "typescript": "^7.1.2",
     "vite": "^8.4.6"
+  },
+  "types": "./types/index.d.ts",
+  "sideEffects": [
+    "./dist/*.js",
+    "./src/index.js"
+  ],
+  "peerDependencies": {
+    "three": ">=0.188.0 <1"
   }
 }
