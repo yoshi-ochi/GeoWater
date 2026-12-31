@@ -1,0 +1,8 @@
+dist
+shots
+bake/out
+node_modules
+src/wave-data.js
+package-lock.json
+*.md
+*.html

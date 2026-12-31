@@ -1,7 +1,10 @@
 import { COMMON, NOISE } from './common.js';
 
 // ---- 地形の高さ(起動時に 1 回だけ GPU で焼く) ----
-const HEAD = COMMON + NOISE + /* glsl */`
+const HEAD =
+  COMMON +
+  NOISE +
+  /* glsl */ `
 in vec2 vUv; out vec4 outColor;
 uniform float uSlope, uShore; uniform int uSeed, uStage; uniform sampler2D tHeight; // 0: 大きな形, 1: 勾配を整えた後に割れ目・層・肌を刻む
 
@@ -9,7 +12,9 @@ uniform float uSlope, uShore; uniform int uSeed, uStage; uniform sampler2D tHeig
 vec2 S(vec2 p, float n) { return (p + vec2(2.0, 1.0)) * n * 0.5; }
 ivec2 P(float n) { return ivec2(0, int(n)); }
 `;
-export const SAND_HEIGHT_FS = HEAD + /* glsl */`
+export const SAND_HEIGHT_FS =
+  HEAD +
+  /* glsl */ `
 vec4 sandHeight(vec2 p) {
   // 前浜勾配 ~1/8、沖側はやや緩く、上部に弱いバーム
   float x = p.x - 0.045 * sin(PI * p.y + 0.6) - 0.02 * sin(3.0 * PI * p.y + 2.1); // カスプ
@@ -55,7 +60,9 @@ vec4 sandHeight(vec2 p) {
 void main() { outColor = sandHeight(toWorld(vUv)); }
 `;
 
-export const ROCK_HEIGHT_FS = HEAD + /* glsl */`
+export const ROCK_HEIGHT_FS =
+  HEAD +
+  /* glsl */ `
 vec4 rockHeight(vec2 p) {
   vec2 w = 0.055 * vec2(fbm(S(p, 5.0), P(5.0), 3, 0.5, uSeed + 1), fbm(S(p, 5.0), P(5.0), 3, 0.5, uSeed + 2));
   vec2 q = p + w;
@@ -66,22 +73,34 @@ vec4 rockHeight(vec2 p) {
   // 節理で割れた岩塊
   Cell c = worley(S(q, 5.0) * vec2(1.0, 1.0), P(5.0), 0.85, uSeed + 7);
   vec3 r = hash3(c.id, uSeed + 8);
-  float h = 0.0; Cell c2 = worley(S(q + 0.02 * r.xy, 13.0), P(13.0), 0.9, uSeed + 9); vec3 rr = hash3(c2.id, uSeed + 10); float j2 = smoothstep(0.0, 0.13, c2.edge);
+  float h = 0.0;
+  Cell c2 = worley(S(q + 0.02 * r.xy, 13.0), P(13.0), 0.9, uSeed + 9);
+  vec3 rr = hash3(c2.id, uSeed + 10);
+  float j2 = smoothstep(0.0, 0.13, c2.edge);
   if (uStage == 0) {
-  float block = (r.x - 0.42) * 0.155 * (1.0 - 0.7 * chan);
-  // 地層は一定の走向傾斜(岸向きに傾く)
-  vec2 dip = vec2(0.20, 0.09) + (r.yz - 0.5) * 0.16;
-  block += dot(-c.d * (2.0 / 5.0), dip);
-  float joint = smoothstep(0.0, 0.25, c.edge); joint = mix(joint, sqrt(joint), 0.35);
-  h = base + block * mix(0.35, 1.0, joint) - 0.030 * (1.0 - joint);
-  h += (rr.x - 0.5) * 0.034 * j2 - 0.014 * (1.0 - j2) + dot(c2.d, rr.yz - 0.5) * 0.050; return vec4(h, 0.0, 0.0, 0.0);
+    float block = (r.x - 0.42) * 0.155 * (1.0 - 0.7 * chan);
+    // 地層は一定の走向傾斜(岸向きに傾く)
+    vec2 dip = vec2(0.20, 0.09) + (r.yz - 0.5) * 0.16;
+    block += dot(-c.d * (2.0 / 5.0), dip);
+    float joint = smoothstep(0.0, 0.25, c.edge);
+    joint = mix(joint, sqrt(joint), 0.35);
+    h = base + block * mix(0.35, 1.0, joint) - 0.030 * (1.0 - joint);
+    h += (rr.x - 0.5) * 0.034 * j2 - 0.014 * (1.0 - j2) + dot(c2.d, rr.yz - 0.5) * 0.050;
+    return vec4(h, 0.0, 0.0, 0.0);
   }
-  h = texelFetch(tHeight, ivec2(gl_FragCoord.xy), 0).x; h -= 0.016 * (1.0 - smoothstep(0.0, 0.045, c.edge)) + 0.007 * (1.0 - smoothstep(0.0, 0.06, c2.edge)); // 節理の割れ目
-  Cell c3 = worley(S(q + 0.010 * rr.xy, 31.0), P(31.0), 1.0, uSeed + 11); vec3 r3 = hash3(c3.id, uSeed + 12); // 小さな割れ面
+  // 節理の割れ目
+  h = texelFetch(tHeight, ivec2(gl_FragCoord.xy), 0).x;
+  h -= 0.016 * (1.0 - smoothstep(0.0, 0.045, c.edge)) + 0.007 * (1.0 - smoothstep(0.0, 0.06, c2.edge));
+  // 小さな割れ面
+  Cell c3 = worley(S(q + 0.010 * rr.xy, 31.0), P(31.0), 1.0, uSeed + 11);
+  vec3 r3 = hash3(c3.id, uSeed + 12);
   h += dot(c3.d, r3.yz - 0.5) * 0.026 + (r3.x - 0.5) * 0.008 - 0.004 * (1.0 - smoothstep(0.0, 0.10, c3.edge));
   // 地層の段差(硬軟互層の差別侵食)
-  float s = (h + 0.30 * q.x + 0.12 * q.y + 0.030 * fbm(S(p, 8.0), P(8.0), 4, 0.5, uSeed + 13)) / 0.036; s += 0.42 * sin(s * 1.7) + 0.25 * sin(s * 0.61 + 1.0); // 層の厚さは不揃い
-  float fs = fract(s); float stair = (floor(s) + smoothstep(0.45, 0.92, fs)) - s;
+  // 層の厚さは不揃い
+  float s = (h + 0.30 * q.x + 0.12 * q.y + 0.030 * fbm(S(p, 8.0), P(8.0), 4, 0.5, uSeed + 13)) / 0.036;
+  s += 0.42 * sin(s * 1.7) + 0.25 * sin(s * 0.61 + 1.0);
+  float fs = fract(s);
+  float stair = (floor(s) + smoothstep(0.45, 0.92, fs)) - s;
   h += stair * 0.036 * mix(0.12, 0.66, smoothstep(-0.35, 0.45, fbm(S(p, 6.0) + 9.0, P(6.0), 3, 0.5, uSeed + 33)));
   float bed = hash3(ivec2(int(floor(s)), 0), uSeed + 14).x;
   // 風化した表面
@@ -92,22 +111,31 @@ vec4 rockHeight(vec2 p) {
   float ph = hash3(pit.id, uSeed + 18).x;
   h -= step(0.70, ph) * 0.0075 * smoothstep(0.42, 0.12, pit.f1);
   // 潮だまり
-  vec2 tp = p - vec2(0.42, -0.34); float tr = length(tp * vec2(1.0, 0.72)) + 0.05 * gnoise(p * 6.0, ivec2(0), uSeed + 19);
+  vec2 tp = p - vec2(0.42, -0.34);
+  float tr = length(tp * vec2(1.0, 0.72)) + 0.05 * gnoise(p * 6.0, ivec2(0), uSeed + 19);
   float pool = smoothstep(0.30, 0.13, tr);
   h = mix(h, min(h, 0.005 + 0.10 * h), pool);
   h = max(h, -0.36);
   // フジツボ帯: 平均水面のすぐ上に群生
   float zone = smoothstep(-0.03, 0.02, h) * smoothstep(0.115, 0.055, h);
   float cl = smoothstep(0.02, 0.36, fbm(S(p, 9.0), P(9.0), 4, 0.6, uSeed + 23));
-  float stp = length(vec2(dFdx(h), dFdy(h))) / fwidth(p.x); zone *= smoothstep(0.70, 0.30, stp);
-  float mask = 0.0; float bcov = 0.0;
+  float stp = length(vec2(dFdx(h), dFdy(h))) / fwidth(p.x);
+  zone *= smoothstep(0.70, 0.30, stp);
+  float mask = 0.0;
+  float bcov = 0.0;
   for (int k = 0; k < 2 + uZero; k++) {
     float n = k == 0 ? 170.0 : 270.0;
-    Cell b = worley(S(p, n), P(n), 0.8, uSeed + 24 + k); vec3 br = hash3(b.id, uSeed + 26 + k);
+    Cell b = worley(S(p, n), P(n), 0.8, uSeed + 24 + k);
+    vec3 br = hash3(b.id, uSeed + 26 + k);
     if (br.x < zone * cl * 0.95) {
-      float R = mix(0.34, 0.50, br.y); float t = b.f1 / R;
+      float R = mix(0.34, 0.50, br.y);
+      float t = b.f1 / R;
       float cone = smoothstep(1.0, 0.36, t) - 0.75 * smoothstep(0.36, 0.20, t);
-      if (t < 1.0) { h += cone * (2.0 / n) * 0.42; mask = 1.0 + 0.45 * br.z + (t < 0.27 ? 0.5 : 0.0); bcov = 1.0; }
+      if (t < 1.0) {
+        h += cone * (2.0 / n) * 0.42;
+        mask = 1.0 + 0.45 * br.z + (t < 0.27 ? 0.5 : 0.0);
+        bcov = 1.0;
+      }
     }
   }
   // 緑藻・褐藻の付き方
@@ -117,19 +145,36 @@ vec4 rockHeight(vec2 p) {
 void main() { outColor = rockHeight(toWorld(vUv)); }
 `;
 
-
 // 垂直な崖は上から見た格子では表せず、水も模様も縦に伸びる。場所ごとに決めた最大勾配まで崩しておく
-export const SLOPE_LIMIT_FS = COMMON + NOISE + /* glsl */`
-in vec2 vUv; out vec4 outColor; uniform sampler2D tHeight; uniform int uStep, uSeed; uniform float uMax;
+export const SLOPE_LIMIT_FS =
+  COMMON +
+  NOISE +
+  /* glsl */ `
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D tHeight;
+uniform int uStep, uSeed;
+uniform float uMax;
 void main() {
-  ivec2 s = textureSize(tHeight, 0), c = ivec2(gl_FragCoord.xy); vec4 v = texelFetch(tHeight, c, 0); vec2 d = DOM_SIZE / vec2(s) * float(uStep); vec2 p = toWorld(vUv);
-  float S = uMax * (1.0 + 0.45 * gnoise((p + vec2(2.0, 1.0)) * 2.5, ivec2(0, 5), uSeed + 91)); float h = v.x;
-  for (int j = -1; j <= 1 + uZero; j++) for (int i = -1; i <= 1 + uZero; i++) { ivec2 q = c + ivec2(i, j) * uStep; q.x = clamp(q.x, 0, s.x - 1); q.y = (q.y + s.y) % s.y; h = min(h, texelFetch(tHeight, q, 0).x + S * length(vec2(i, j) * d)); }
+  ivec2 s = textureSize(tHeight, 0), c = ivec2(gl_FragCoord.xy);
+  vec4 v = texelFetch(tHeight, c, 0);
+  vec2 d = DOM_SIZE / vec2(s) * float(uStep);
+  vec2 p = toWorld(vUv);
+  float S = uMax * (1.0 + 0.45 * gnoise((p + vec2(2.0, 1.0)) * 2.5, ivec2(0, 5), uSeed + 91));
+  float h = v.x;
+  for (int j = -1; j <= 1 + uZero; j++) for (int i = -1; i <= 1 + uZero; i++) {
+    ivec2 q = c + ivec2(i, j) * uStep;
+    q.x = clamp(q.x, 0, s.x - 1);
+    q.y = (q.y + s.y) % s.y;
+    h = min(h, texelFetch(tHeight, q, 0).x + S * length(vec2(i, j) * d));
+  }
   outColor = vec4(h, h < v.x - 2e-3 ? 0.0 : v.y, v.zw);
 }`;
 
 // 傾きと高さ(描画用、mip 付き)
-export const TERRAIN_NORMAL_FS = COMMON + /* glsl */`
+export const TERRAIN_NORMAL_FS =
+  COMMON +
+  /* glsl */ `
 in vec2 vUv; layout(location=0) out vec4 outN; layout(location=1) out vec4 outM;
 uniform sampler2D tHeight;
 void main() {
@@ -144,7 +189,9 @@ void main() {
 }`;
 
 // 太陽の影と環境遮蔽(太陽が動いた時だけ焼き直す)
-export const TERRAIN_LIGHT_FS = COMMON + /* glsl */`
+export const TERRAIN_LIGHT_FS =
+  COMMON +
+  /* glsl */ `
 in vec2 vUv; out vec4 outColor;
 uniform sampler2D tBedN; uniform vec3 uSun; uniform int uScene;
 float H(vec2 p, float l) { return textureLod(tBedN, toUV(p), l).z; }
@@ -173,7 +220,10 @@ void main() {
 }`;
 
 // 砂粒・岩肌の細部(25cm タイル)。xy = 傾き, z = 明るさ, w = 粒の色分け
-export const DETAIL_FS = COMMON + NOISE + /* glsl */`
+export const DETAIL_FS =
+  COMMON +
+  NOISE +
+  /* glsl */ `
 in vec2 vUv; out vec4 outColor; uniform int uScene, uSize;
 float height(vec2 u, out float tone, out float kind) {
   float r_ = 0.0; tone = 0.0; kind = 0.0;
