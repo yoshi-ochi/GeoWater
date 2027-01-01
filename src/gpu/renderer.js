@@ -497,7 +497,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     }
     let t = e.tr.get(k);
     if (!t) {
-      t = translate(m.vertexShader, m.fragmentShader, { points: pts, screen, noDepth: screen, fix });
+      t = translate(m.vertexShader, m.fragmentShader, { points: pts, screen, noDepth: screen, fix, unroll: m.userData.unroll });
       t.id = uid++;
       t.k = k;
       const d = this.device;

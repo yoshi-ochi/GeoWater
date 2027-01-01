@@ -813,6 +813,7 @@ class Emit {
         return;
       }
       case 'for': {
+        if (this.unroll(s)) return;
         this.sc.push(new Map());
         P.push('{');
         if (s.init) this.st(s.init);
@@ -847,6 +848,43 @@ class Emit {
         P.push(s.k + ';');
     }
   }
+  /** 整数の定数。分からなければ undefined */
+  int(e) {
+    if (!e) return;
+    if (e.k === 'num') return e.t === 'int' ? +e.v : undefined;
+    if (e.k === 'un' && e.op === '-') return -this.int(e.e);
+    if (e.k === 'id') {
+      const v = this.find(e.n);
+      return v.t === 'int' && /^-?\d+$/.test(v.s) ? +v.s : undefined;
+    }
+    if (e.k === 'bin') {
+      const a = this.int(e.l),
+        b = this.int(e.r);
+      if (a != null && b != null) return { '+': a + b, '-': a - b, '*': a * b }[e.op];
+    }
+  }
+  /** 回数の決まった短いループを展開する。ブラウザの翻訳器(DXC)任せだと、内蔵 GPU で2割ほど遅いことがある */
+  unroll(s) {
+    const max = this.opt.unroll ?? 16,
+      d = s.init?.k === 'decl' && s.init.list.length === 1 && s.init.list[0],
+      n = d?.n;
+    if (!d || d.t !== 'int' || !s.c || s.c.k !== 'bin' || s.c.l.n !== n || s.u?.k !== 'inc' || s.u.op !== '++') return false;
+    const a = this.int(d.init),
+      b = this.int(s.c.r),
+      c = b + (s.c.op === '<=' ? 1 : 0);
+    if (!/^<=?$/.test(s.c.op) || !(c - a <= 16) || leaves(s.b) || written(s.b).has(n)) return false;
+    const many = (this.many || 1) * (c - a);
+    if (many > max) return false;
+    const keep = this.many;
+    this.many = many;
+    for (let i = a; i < c; i++) {
+      this.sc.push(new Map([[n, { t: 'int', s: String(i) }]]));
+      this.pre.push('{', ...this.sub(s.b), '}');
+      this.sc.pop();
+    }
+    this.many = keep;
+    return true;
+  }
   exprSt(e) {
     const P = this.pre;
     if (e.k === 'seq') return e.list.forEach((x) => this.exprSt(x));
@@ -868,6 +906,12 @@ class Emit {
     if (!r.s) return;
     P.push(r.t === 'void' ? r.s + ';' : `_ = ${r.s};`);
   }
+}
+/** ループの外へ抜ける break / continue があるか */
+function leaves(x) {
+  if (!x || typeof x !== 'object') return false;
+  if (Array.isArray(x)) return x.some(leaves);
+  return x.k === 'break' || x.k === 'continue' || (x.k !== 'for' && Object.values(x).some(leaves));
 }
 /** 関数の中で書き換えられる名前 */
 function written(b) {
