@@ -14,6 +14,19 @@ const TEXT = {
     rock: 'Waves on a rocky shore',
   },
 };
+// 軽い描き方の段(_adapt)。[間のコマを補う間隔, 内部解像度の倍率]
+const LADDER = {
+  auto: [
+    [0, 1],
+    [2, 1],
+    [2, 0.86],
+    [2, 0.74],
+    [3, 0.74],
+    [3, 0.64],
+    [3, 0.55],
+  ],
+  off: [1, 0.86, 0.74, 0.64, 0.55].map((v) => [0, v]),
+};
 const CREDIT = { text: 'GeoWater © miiol', url: '' }; // url を入れるとリンクになる
 const text = (el) => TEXT[(el.closest('[lang]')?.lang || navigator.language || 'en').startsWith('ja') ? 'ja' : 'en'];
 
@@ -46,6 +59,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     'mesh',
     'credit',
     'motion',
+    'tween',
     'terrain',
     'terrain-min',
     'terrain-max',
@@ -272,7 +286,6 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
       else if (landUrl !== this.getAttribute('terrain')) this._reland();
     }
     water.setMesh(this.getAttribute('mesh'));
-    water.setTween(this.getAttribute('tween') === 'on');
     this.addEventListener(
       'pointermove',
       (this._aim ||= (e) => {
@@ -287,7 +300,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     this.orbit.floor = (x, z) => (this.camera.position.y < 0.3 ? this.water.groundAt(x, z) : -9);
     this.setView(VIEWS[this.getAttribute('view')] ? this.getAttribute('view') : 'oblique', true);
     if (!this.hasAttribute('controls')) c.style.pointerEvents = 'none';
-    this.scale = 1;
+    this._rungs();
     this.speed = 1;
     this.visible = true;
     this.stats = { fps: 0, ms: 0 };
@@ -315,7 +328,8 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
   resize() {
     const w = this.clientWidth || 1,
       h = this.clientHeight || 1;
-    const pr = this.pixelRatio || Math.min(devicePixelRatio || 1, 2, Math.max(Math.sqrt(3.2e6 / (w * h)), 0.75));
+    const px = 3.2e6 * Math.max(0.5, this.scale ** 2), // 内部解像度を下げたら、拡大した後の画素も減らす(見分けは付かない)
+      pr = this.pixelRatio || Math.min(devicePixelRatio || 1, 2, Math.max(Math.sqrt(px / (w * h)), 0.75));
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
@@ -352,7 +366,8 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     if (this._ft.length >= 45) {
       const s = [...this._ft].sort((a, b) => a - b),
         med = s[22];
-      this.stats = { fps: 1000 / (this._ft.reduce((a, b) => a + b) / this._ft.length), ms: med, scale: this.scale };
+      this.stats = { fps: 1000 / (this._ft.reduce((a, b) => a + b) / this._ft.length), ms: med, scale: this.scale, made: 0 };
+      this.stats.made = this.tween ? Math.min(this.stats.fps, 60) / this.tween : this.stats.fps;
       this._ft.length = 0;
       if (!this.pixelRatio && !this.hasAttribute('fixed')) this._adapt(s.slice(0, -2).reduce((a, b) => a + b) / (s.length - 2)); // 単発の引っかかりは除いた平均
       this.dispatchEvent(new CustomEvent('geowater-stats', { detail: this.stats }));
@@ -386,50 +401,65 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     this._fov = f + (goal - f) * (1 - Math.exp(-dt * 4));
     this._lens();
   }
-  // 遅いコマが続いたら内部解像度を下げ、必要な分だけ戻す。画面側の上限が 60fps より低い環境(省電力時など)もあるので、
-  // 最小まで下げて出た速さをその環境の上限(_cap)として覚え、それを保てる範囲で最も高い解像度に落ち着かせる
+  // 遅いコマが続いたら軽い描き方へ1段ずつ移り、余裕があれば戻す。画面側の上限が 60fps より低い環境(省電力時など)もあるので、
+  // 最後まで下げて出た速さをその環境の上限(_cap)として覚え、それを保てる範囲で最もきれいな段に落ち着かせる
   _adapt(ms) {
-    const MIN = 0.55,
-      FULL = 16.7,
-      set = (v) => {
-        this.scale = v;
-        this.water.resolution = v;
-      };
-    const cap = this._cap || FULL;
+    const FULL = 16.7,
+      L = this._ladder,
+      at = this._rung,
+      cap = this._cap || FULL;
     if (ms < cap) this._cap = Math.max(FULL, ms);
     const heavy = ms > cap * 1.1;
     if (this._up) {
-      const from = this._up;
-      this._up = 0;
+      this._up = false;
       if (heavy) {
-        set(from);
-        this._wait = this._back = Math.min(60, (this._back || 4) * 2);
+        this._step(at + 1);
+        this._wait = this._back = Math.min(90, (this._back || 5) * 2);
         return;
       }
     } // 上げすぎたら1段戻し、次に試すまでの間隔を延ばす
-    if (heavy && this.scale > MIN) {
-      this._from ||= { ms, scale: this.scale };
-      set(Math.max(MIN, this.scale * 0.74));
-      this._wait = 1;
+    if (heavy && at < L.length - 1) {
+      this._from ||= { ms, at };
+      this._step(Math.min(L.length - 1, at + (ms > cap * 1.7 ? 2 : 1)));
+      this._wait = Math.max(3, (this._back || 0) >> 1);
       return;
     }
     if (heavy) {
       this._cap = ms;
       const d = this._from;
       this._from = null;
-      if (d && ms > d.ms * 0.95) set(d.scale);
+      if (d && ms > d.ms * 0.95) this._step(d.at);
       this._wait = 2;
       return;
-    } // 下げても速くならなければ解像度は原因ではない
+    } // 軽くしても速くならなければ、描き方が原因ではない
     if (this._wait > 0) {
       this._wait--;
       return;
     }
     this._from = null;
-    if (this.scale < 1) {
-      this._up = this.scale;
-      set(Math.min(1, this.scale * 1.16));
+    if (at > 0) {
+      this._up = true;
+      this._wait = 2;
+      this._step(at - 1);
     }
+  }
+  // 段の一覧。[間のコマを補う間隔(0 = 補わない。tween.js), 内部解像度の倍率]
+  _rungs() {
+    const t = this.getAttribute('tween');
+    this._from = null;
+    this._up = false;
+    this._ladder = LADDER[t === 'off' ? 'off' : 'auto'].slice(t === 'on' ? 1 : 0);
+    this._step(0);
+  }
+  _step(i) {
+    this._rung = i;
+    const [tween, scale] = this._ladder[i],
+      same = scale === this.scale;
+    this.tween = tween;
+    this.scale = scale;
+    this.water.setTween(tween);
+    this.water.resolution = scale;
+    if (!same) this.resize(); // 画面側の画素数も合わせる
   }
   /** 検証用: 秒数ぶん決定的に進める */
   advance(sec) {
@@ -478,6 +508,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     if (this.still && (k === 'level' || k === 'breaker')) queueMicrotask(() => this.water?.reset()); // 静止画も新しい波で描き直す
     if (k === 'credit') this._sign();
     if (k === 'motion') this._motion();
+    if (k === 'tween') this._rungs();
     if (k.startsWith('terrain') && !this._land) this._reland();
     else if (k === 'terrain-detail') w.setTerrain(this._land, { detail: this._detail() });
     if (k === 'view' && VIEWS[b]) this.setView(b);

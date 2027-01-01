@@ -12,8 +12,7 @@ export type MeshMode = 'none' | 'split' | 'lens' | 'all';
 export type PlanktonName = 'green' | 'diatom' | 'red' | 'milky';
 export type RiverName = 'clay' | 'red' | 'gray' | 'humic';
 export type Hex = `#${string}`;
-export type ViewName =
-  | 'oblique' | 'shore' | 'top' | 'low' | 'close' | 'sea' | 'under' | 'split' | 'section' | 'wall';
+export type ViewName = 'oblique' | 'shore' | 'top' | 'low' | 'close' | 'sea' | 'under' | 'split' | 'section' | 'wall';
 
 /** Heights in metres over the 2 m x 2 m patch. Column 0 is offshore (x = -1), row 0 is z = -1. */
 export interface TerrainGrid {
@@ -138,7 +137,10 @@ export class GeoWater extends Group {
 export interface GeoWaterStats {
   fps: number;
   ms: number;
+  /** Internal resolution in use, 0.55–1 */
   scale?: number;
+  /** Frames per second that were really computed. Lower than `fps` while in-between frames are being filled in */
+  made?: number;
 }
 export interface GeoWaterElementEventMap extends HTMLElementEventMap {
   'geowater-ready': CustomEvent<null>;
@@ -163,7 +165,10 @@ export class GeoWaterElement extends HTMLElement {
   /** Your terrain: a function, a grid, an image URL, or null */
   get terrain(): Terrain | string | null;
   set terrain(value: Terrain | string | null | undefined);
-  setView(view: ViewName | { az: number; pol: number; d: number; t: [number, number, number]; fov?: number }, snap?: boolean): void;
+  setView(
+    view: ViewName | { az: number; pol: number; d: number; t: [number, number, number]; fov?: number },
+    snap?: boolean,
+  ): void;
   addEventListener<K extends keyof GeoWaterElementEventMap>(
     type: K,
     listener: (this: GeoWaterElement, ev: GeoWaterElementEventMap[K]) => unknown,

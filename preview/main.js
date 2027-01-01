@@ -329,6 +329,7 @@ $('play').onclick = () => {
 };
 shown();
 w.addEventListener('geowater-stats', (e) => {
-  $('fps').textContent = Math.round(e.detail.fps) + ' fps';
+  const { fps, made } = e.detail; // 間のコマを補っているときは「実際に計算した枚数→表示した枚数」
+  $('fps').textContent = (made < fps * 0.8 ? Math.round(made) + '→' : '') + Math.round(fps) + ' fps';
 });
 window.geoWater = w;

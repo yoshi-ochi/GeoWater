@@ -3,11 +3,10 @@ import * as TS from './shaders/tween.js';
 import { COMPOSE_VS } from './shaders/render.js';
 import { FULLSCREEN_VS } from './shaders/common.js';
 
-// 計算と描画を毎秒30回にし、その仕事を2回の画面更新に割り振る。画面には、完成した前後2枚を水の速さとカメラの動きでずらして混ぜた絵を、更新のたびに出す。
-// 半分のコマは計算した絵ではなく、補った絵。視点の動きには毎回追従する
-const SPAN = 1 / 30,
-  H = 1 / 60;
-// 仕事の重さの目安(ミリ秒の比)。[水1歩目, 2歩目とその他の計算, 泡の地図, 水面, 位置, 気泡, 陰影, 泡と飛沫]。遠目と接写の間は、画素の大きさで補間する
+// 計算と描画を毎秒30回(重いときは20回)にし、その仕事を2回(3回)の画面更新に割り振る。画面には、完成した前後2枚を水の速さとカメラの動きでずらして混ぜた絵を、更新のたびに出す。
+// 2回に1回(3回に2回)のコマは計算した絵ではなく、補った絵。視点の動きには毎回追従する
+const H = 1 / 60;
+// 仕事の重さの目安(ミリ秒の比)。[水だけの1歩, 最後の1歩とその他の計算, 泡の地図, 水面, 位置, 気泡, 陰影, 泡と飛沫]。遠目と接写の間は、画素の大きさで補間する
 const COST = {
   sand: [
     [3.9, 7.9, 1.8, 4.7, 0.8, 1, 1.2, 1.5],
@@ -38,7 +37,7 @@ export class Tween {
       p.minFilter = p.magFilter = THREE.NearestFilter;
       return t;
     };
-    this.kept = [0, 1, 2].map(() => ({ rt: two(), mvp: new THREE.Matrix4() }));
+    this.kept = [0, 1, 2].map(() => ({ rt: two(), mvp: new THREE.Matrix4(), span: 2 * H }));
     this.mixed = two();
     this.motion = new THREE.WebGLRenderTarget(4, 4, {
       count: 2,
@@ -119,7 +118,7 @@ export class Tween {
       },
     );
     W._disposables.push(this.motion, this.mixed, ...this.kept.map((k) => k.rt));
-    this.span = SPAN;
+    this.steps = 2; // 何歩(1/60秒)ごとに絵を作るか
     this.want = false;
     this.on = false;
   }
@@ -129,12 +128,18 @@ export class Tween {
     this.reset();
   }
   stop() {
+    this._finish();
     this.want = false;
     this._set(false);
   }
-  /** 場面が変わったとき: 残した絵を捨て、次の更新で2枚とも作り直す */
-  reset() {
+  /** 途中になっている水の計算を終わらせ、絵の方はやめる */
+  _finish() {
+    for (const j of this.jobs || []) if (j.sim) j.run();
     this.jobs = null;
+  }
+  /** 場面が変わったとき: 残した絵を捨て、次の更新で作り直す */
+  reset() {
+    this.jobs = null; // 場面ごと作り直されるので、途中の計算は捨ててよい
     this.have = 0;
     this.acc = 0;
     this.gap = H;
@@ -150,12 +155,13 @@ export class Tween {
       c = COST[W.sceneName] || COST.sand,
       near = Math.min(1, Math.max(0, Math.log2(0.0033 / Math.max(W._px || 0.0033, 1e-5)) / 2)),
       px = (W._gRT.width * W._gRT.height) / 547560,
+      n = this.steps,
       w = c[0].map((a, i) => (a + (c[1][i] - a) * near) * (i > 3 ? px : 1)),
       sub = W.q.sub,
       k = this.kept[2];
     const f = [
-      () => W._step(H, sub, 0),
-      () => W._step(H, sub, SPAN),
+      ...Array.from({ length: n - 1 }, () => () => W._step(H, sub, 0)),
+      () => W._step(H, sub, n * H),
       () => W._lay(),
       () => W._top(),
       () => {
@@ -169,10 +175,12 @@ export class Tween {
         this._keep(k);
       },
     ];
+    for (let i = 2; i < n; i++) w.unshift(w[0]);
+    k.span = n * H;
     const sum = w.reduce((a, b) => a + b);
     let at = 0;
     this.jobs = f.map((run, i) => {
-      const o = { run, mid: (at + w[i] / 2) / sum };
+      const o = { run, mid: (at + w[i] / 2) / sum, sim: i < n };
       at += w[i];
       return o;
     });
@@ -203,34 +211,37 @@ export class Tween {
   update(dt, camera) {
     const W = this.W;
     if (!this.want || !camera || dt <= 0 || W._wire.value > 0) {
-      if (this.jobs && this.on) this._until(0.45); // 途中の計算は終わらせておく
+      this._finish();
       if (this.on) this.reset();
       this._set(false);
       return false;
     }
     this.cam = camera;
     camera.updateMatrixWorld();
-    while (this.have < 2) {
+    if (!this.have) {
       this._plan();
       this._swap();
       this.acc = -dt;
     }
-    this.gap += (Math.min(dt, SPAN) - this.gap) * 0.1;
-    this.acc = Math.min(this.acc + Math.min(dt, SPAN), 1.5 * SPAN); // 間に合わないときは、取り戻そうとせずに時間の方を遅らせる
+    let SPAN = this.kept[1].span;
+    // 画面の周期。1回の更新の仕事が膨らんで遅れが遅れを呼ばないよう、遅れているときの長い間隔は使わない
+    this.gap = Math.min(Math.max(dt, 1 / 250), this.gap * 1.005, 1 / 50);
+    this.acc = Math.min(this.acc + Math.min(dt, 1 / 48), 1.5 * SPAN); // 48fps を下回る間は、取り戻そうとせずに時間の方を遅らせる
     let p = this.acc / SPAN;
-    const q = Math.round(SPAN / this.gap), // 画面の更新が割り切れる速さなら、ゆれを丸めて同じ刻みにそろえる
-      g = Math.round(p * q) / q;
-    if (q > 0 && Math.abs(p - g) < 0.3 / q) p = g;
+    let q = Math.round(SPAN / this.gap); // 画面の更新が割り切れる速さなら、ゆれを丸めて同じ刻みにそろえる
+    if (q > 0 && Math.abs(p * q - Math.round(p * q)) < 0.3) p = Math.round(p * q) / q;
     if (!this.jobs) this._plan();
     if (p >= 1 - 1e-6) {
       this._swap();
       this._plan();
       this.acc -= SPAN;
-      p -= 1;
+      p = ((p - 1) * SPAN) / this.kept[1].span; // 間隔が変わることもある
+      SPAN = this.kept[1].span;
+      q = Math.round(SPAN / this.gap);
     }
     p = Math.min(Math.max(p, 0), 1);
     this._until(p + 1 / Math.max(1, q) + 1e-3);
-    this.at = Math.min(1, p + 1 / Math.max(1, q)); // 表示する時刻(0 = 前の絵, 1 = 今の絵)
+    this.at = this.have < 2 ? 1 : Math.min(1, p + 1 / Math.max(1, q)); // 表示する時刻(0 = 前の絵, 1 = 今の絵)
     this._set(true);
     return true;
   }
@@ -258,7 +269,7 @@ export class Tween {
     u.uInv.value.copy(now).invert();
     u.uMA.value = A.mvp;
     u.uMB.value = B.mvp;
-    u.uGo.value.set(this.at * this.span, (this.at - 1) * this.span);
+    u.uGo.value.set(this.at * B.span, (this.at - 1) * B.span);
     u.tFoamK.value = W.R.foam[0].textures[2];
     u.tState.value = W.R.state[0].texture;
     m.uMix.value = this.at;

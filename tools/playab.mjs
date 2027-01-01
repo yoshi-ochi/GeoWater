@@ -30,7 +30,7 @@ const r = await p.evaluate(
       wait = (t) => new Promise((r) => setTimeout(r, t));
     w.setAttribute('fixed', '');
     W.resolution = res;
-    await wait(4000);
+    await wait(8000); // 読み込み直後は、残りの準備で遅い
     for (let i = 0; i < n * 2; i++) {
       const k = (i ^ (i >> 1)) & 1; // A B B A …
       f[k](W, w);

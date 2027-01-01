@@ -1484,10 +1484,14 @@ export class GeoWater extends THREE.Group {
     W.u.tWP.value = W.rt[0].textures[0];
     W.u.tWV.value = W.rt[0].textures[1];
   }
-  /** 間のコマを補う(tween.js)。計算と描画を毎秒30回にして2回の画面更新に割り振り、間の1コマは水の速さから作る */
+  /** 間のコマを補う(tween.js)。計算と描画を毎秒30回(3 なら20回)にして2(3)回の画面更新に割り振り、間のコマは水の速さから作る */
   setTween(on) {
     if (!on) this._tween?.stop();
-    else (this._tween ||= new Tween(this)).start();
+    else {
+      this._tween ||= new Tween(this);
+      this._tween.steps = on === 3 ? 3 : 2;
+      this._tween.start();
+    }
     return this;
   }
   setWalls(on) {

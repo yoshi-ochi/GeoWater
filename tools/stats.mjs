@@ -8,7 +8,7 @@ const [, , sc = 'sand', lv = 3, T = 12] = process.argv,
 setTimeout(async () => (console.log('時間切れ'), await p.close().catch(() => {}), process.exit(2)), 115e3).unref();
 await p.setViewport({ width: 800, height: 500 });
 const rows = [];
-for (const N of [1, 2]) {
+for (const N of (process.env.NS || '1,2').split(',').map(Number)) {
   await p.goto(
     `http://localhost:${process.env.PORT || 5188}/shot.html?scene=${sc}&level=${lv}&renderer=webgpu&seed=${process.env.SEED || 7}`,
   );
