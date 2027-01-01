@@ -863,9 +863,9 @@ class Emit {
       if (a != null && b != null) return { '+': a + b, '-': a - b, '*': a * b }[e.op];
     }
   }
-  /** 回数の決まった短いループを展開する。ブラウザの翻訳器(DXC)任せだと、内蔵 GPU で2割ほど遅いことがある */
+  /** 回数の決まった短いループを展開する。ブラウザの翻訳器(DXC)任せだと、内蔵 GPU で遅いことがある(水面 -35%、陰影 -13%)。用意の時間が延びるので、効く処理だけ userData.unroll に回数の上限を入れる */
   unroll(s) {
-    const max = this.opt.unroll ?? 16,
+    const max = this.opt.unroll || 0,
       d = s.init?.k === 'decl' && s.init.list.length === 1 && s.init.list[0],
       n = d?.n;
     if (!d || d.t !== 'int' || !s.c || s.c.k !== 'bin' || s.c.l.n !== n || s.u?.k !== 'inc' || s.u.op !== '++') return false;
@@ -950,6 +950,7 @@ const ALIGN = {
 /**
  * 頂点とフラグメントの GLSL を、1つの束縛の組で使える WGSL にする
  * opt.fix = 定数として埋め込む uniform の値
+ * opt.unroll = この回数までのループを展開する
  * opt.points = 点を四角形として描く, opt.screen = 画面へ直接描く(上下が逆), opt.noDepth = gl_FragDepth を捨てる
  */
 export function translate(vs, fs, opt = {}) {

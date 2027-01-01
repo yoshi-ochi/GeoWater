@@ -179,47 +179,43 @@ export class GPURenderer {
     if (top) this.flush();
   }
   /** 中で使うシェーダーを、描かずに裏で用意する */
-  async collect(fn) {
-    const keep = this._want;
+  collect(fn, over = null) {
+    const keep = [this._want, this._over, this._target];
     this._want = [];
-    const t = this._target;
+    this._over = over; // uniform の代わりに使う定数の値
     try {
       fn();
     } finally {
-      this._target = t;
+      var w = this._want;
+      [this._want, this._over, this._target] = keep;
       this._pend.clear();
     }
-    const w = this._want;
-    this._want = keep;
-    await Promise.all(w);
+    return w.length ? Promise.all(w) : null;
   }
-  /** 定数の値を変えた版を、動かしながら少しずつ裏で用意する。values = [{ 名前: 値 }, …]。古くなったら alive() で止める */
-  async variant(values, alive = () => true) {
-    const busy = new Set();
-    for (const v of values)
-      for (const [m, e] of [...this._mats]) {
-        if (!e.to || !e.fix.some((n) => n in v && (m.uniforms[n]?.value ?? 0) !== v[n])) continue;
-        const U = m.uniforms,
-          old = {},
-          keep = this._want;
-        for (const n of e.fix) if (n in v && U[n]) ((old[n] = U[n].value), (U[n].value = v[n]));
-        this._want = [];
-        try {
-          this._pipe(m, e.to.pts, e.to.screen ? null : undefined, e.to.geo, e.to);
-        } finally {
-          for (const n in old) U[n].value = old[n];
-        }
-        const w = this._want;
-        this._want = keep;
-        if (!w.length) continue;
-        for (const q of w) {
-          const d = q.then(() => busy.delete(d));
+  /** 定数を v に変えた版のうちまだないものを、動かしながら裏で用意する。そろっていれば null */
+  variant(v) {
+    const todo = [...this._mats].filter(([m, e]) => {
+      if (!e.to || !e.fix.some((n) => n in v && (m.uniforms[n]?.value ?? 0) !== v[n])) return false;
+      const keep = this._over;
+      this._over = v;
+      const k = this._key(m, e, e.to.pts, e.to.screen);
+      this._over = keep;
+      return !e.pipe.get(`${k[0]}/${e.to.sig}/${m.side}`)?.pipe;
+    });
+    if (!todo.length) return null;
+    return (async () => {
+      const busy = new Set();
+      for (const [m, { to }] of todo) {
+        const p = this.collect(() => this._pipe(m, to.pts, to.screen ? null : undefined, to.geo, to), v);
+        if (p) {
+          const d = p.then(() => busy.delete(d));
           busy.add(d);
         }
-        await new Promise((r) => setTimeout(r, 30)); // 描画の合間に
-        while (busy.size > 3) await Promise.race(busy);
-        if (this._dead || !alive()) return;
+        await new Promise((r) => setTimeout(r, 15)); // 訳すのは CPU の仕事なので、描画の合間に1つずつ
+        if (this._dead) return;
       }
+      await Promise.all(busy);
+    })();
   }
   dispose() {
     this._dead = true;
@@ -486,15 +482,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       e = { v: m.version, tr: new Map(), pipe: new Map() };
       this._mats.set(m, e);
     }
-    const U = m.uniforms,
-      fix = {};
-    let k = (pts ? 'p' : '') + (screen ? 's' : '');
-    for (const n of (e.fix ||= FIX.filter((n) =>
-      new RegExp(`uniform [^;]*\\b${n}\\b`).test(m.vertexShader + m.fragmentShader),
-    ))) {
-      fix[n] = U[n]?.value ?? 0;
-      k += ',' + fix[n];
-    }
+    const [k, fix] = this._key(m, e, pts, screen);
     let t = e.tr.get(k);
     if (!t) {
       t = translate(m.vertexShader, m.fragmentShader, { points: pts, screen, noDepth: screen, fix, unroll: m.userData.unroll });
@@ -515,12 +503,26 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     }
     return [e, t];
   }
+  /** 埋め込む定数の値と、その組の名前 */
+  _key(m, e, pts, screen) {
+    const fix = {},
+      o = this._over;
+    let k = (pts ? 'p' : '') + (screen ? 's' : '');
+    for (const n of (e.fix ||= FIX.filter((n) =>
+      new RegExp(`uniform [^;]*\\b${n}\\b`).test(m.vertexShader + m.fragmentShader),
+    ))) {
+      fix[n] = o && n in o ? o[n] : (m.uniforms[n]?.value ?? 0);
+      k += ',' + fix[n];
+    }
+    return [k, fix];
+  }
   _pipe(m, pts, target, geo, to) {
     const screen = target === null,
       sig = to ? to.sig : screen ? this.format : this._rt(target).sig,
       [e, t] = this._mat(m, pts, screen),
       k = `${t.k}/${sig}/${m.side}`;
     let p = e.pipe.get(k);
+    if (p && !p.pipe && this._want) this._want.push(p.wait);
     if (p && (p.pipe || this._want)) return [t, p];
     const { depth, fm } = (to ||= {
       sig,
@@ -572,12 +574,11 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     if (this._want) {
       p = { pipe: null };
       e.pipe.set(k, p);
-      this._want.push(
-        this.device.createRenderPipelineAsync(desc).then(
-          (x) => (p.pipe ||= x),
-          (x) => console.error('GeoWater WebGPU:', m.name, x.message),
-        ),
+      p.wait = this.device.createRenderPipelineAsync(desc).then(
+        (x) => (p.pipe ||= x),
+        (x) => console.error('GeoWater WebGPU:', m.name, x.message),
       );
+      this._want.push(p.wait);
     } else {
       p = { pipe: this.device.createRenderPipeline(desc) };
       e.pipe.set(k, p);

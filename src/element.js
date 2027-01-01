@@ -194,7 +194,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     }
     this._land = v || null;
     this._landId = (this._landId || 0) + 1;
-    if (this.water) this.water.setTerrain(this._land, { detail: this._detail() });
+    if (this.water) this._when('terrain', { terrain: !!v }, () => this.water.setTerrain(this._land, { detail: this._detail() }));
   }
   _detail() {
     const v = parseFloat(this.getAttribute('terrain-detail'));
@@ -353,7 +353,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     }
     if (this.hasAttribute('manual')) this._reveal();
     this.dispatchEvent(new CustomEvent('geowater-ready'));
-    if (!this.hasAttribute('manual')) setTimeout(() => this.water?.preload(), 1500);
+    if (!this.hasAttribute('manual')) setTimeout(() => this.water?.preload({ under: this.hasAttribute('controls') }), 1500);
   }
   resize() {
     const w = this.clientWidth || 1,
@@ -529,11 +529,16 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     if (!this.water || a === b) return;
     const w = this.water,
       o = w.opts;
-    if (k === 'mesh') {
-      w.setMesh(b);
-      this._cm = null;
-    }
-    if (k === 'scene') w.setScene(b);
+    if (k === 'mesh')
+      this._when(k, { mesh: b }, () => {
+        this.water.setMesh(b);
+        this._cm = null;
+      });
+    if (k === 'scene')
+      this._when(k, { scene: b }, () => {
+        this.water.setScene(b);
+        this.dispatchEvent(new CustomEvent('geowater-scene', { detail: { scene: this.water.sceneName } }));
+      });
     if (k === 'level') w.setLevel(+b);
     if (this.still && (k === 'level' || k === 'breaker')) queueMicrotask(() => this.water?.reset()); // 静止画も新しい波で描き直す
     if (k === 'credit') this._sign();
@@ -547,21 +552,37 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     if (k === 'clarity') w.setClarity(+b);
     if (k === 'sediment') w.setSediment(b ?? 1);
     if (k === 'breaker') w.setBreaker(b);
-    if (k === 'floats') w.setFloats(b);
+    if (k === 'floats') this._when(k, { floats: b }, () => this.water.setFloats(b));
     if (k === 'weed') w.setWeed(b !== 'off');
     if (k === 'foam') w.setFoam(b);
     if (k === 'settle') w.setSettle(b);
-    if (k === 'plankton') w.setPlankton(b ?? 0);
+    if (k === 'plankton') this._when(k, { murk: +b > 0 }, () => this.water.setPlankton(b ?? 0));
     if (k === 'plankton-color') w.setPlankton(null, b || 'green');
-    if (k === 'river') w.setRiver(b ?? 0);
+    if (k === 'river') this._when(k, { murk: +b > 0 }, () => this.water.setRiver(b ?? 0));
     if (k === 'river-color') w.setRiver(null, b || 'clay');
+  }
+  /** 設定 next に要るシェーダーがそろってから fn を呼ぶ。それまで今の絵が動き続ける。続けて変えたら、最後の1回だけを使う */
+  _when(k, next, fn) {
+    const W = this.water,
+      N = (this._nth ||= {}),
+      n = (N[k] = (N[k] || 0) + 1),
+      ok = () => N[k] === n && this.water === W;
+    if (!this._busy && !W.prepare(next)) return fn();
+    const me = (this._busy = Promise.resolve(this._busy)
+      .then(() => ok() && W.prepare(next))
+      .then(() => ok() && fn())
+      .catch((e) => console.error(e))
+      .then(() => {
+        if (this._busy === me) this._busy = null;
+      }));
   }
   _reland() {
     const id = (this._landId = (this._landId || 0) + 1);
     queueMicrotask(async () => {
       if (id !== this._landId) return; // 続けて変わった属性は、最後の1回だけ読む
       const g = await this._readLand();
-      if (id === this._landId) this.water?.setTerrain(g, { detail: this._detail() });
+      if (id !== this._landId || !this.water) return;
+      this._when('terrain', { terrain: !!g }, () => this.water.setTerrain(g, { detail: this._detail() }));
     });
   }
   disconnectedCallback() {

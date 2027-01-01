@@ -134,7 +134,9 @@ export class GeoWater extends Group {
   meshAt(x: number, y: number): this;
   /** Ground height in metres at (x, z). Reads back from the GPU after a terrain change */
   groundAt(x: number, z: number): number;
-  preload(): Promise<void>;
+  preload(options?: { under?: boolean }): Promise<void>;
+  /** With WebGPU, compiles in the background what the next settings need; null when nothing is missing. The tag does this by itself */
+  prepare(next: { scene?: SceneName; floats?: Floats; murk?: boolean; terrain?: boolean; mesh?: MeshMode }): Promise<void> | null;
   reset(): this;
   dispose(): void;
 }
@@ -154,6 +156,8 @@ export interface GeoWaterElementEventMap extends HTMLElementEventMap {
   'geowater-stats': CustomEvent<GeoWaterStats>;
   /** The reduced-motion state changed */
   'geowater-motion': CustomEvent<{ still: boolean }>;
+  /** The `scene` attribute took effect. With WebGPU the old scene keeps running until the new one is ready */
+  'geowater-scene': CustomEvent<{ scene: SceneName }>;
 }
 /** The `<geo-water>` tag */
 export class GeoWaterElement extends HTMLElement {
