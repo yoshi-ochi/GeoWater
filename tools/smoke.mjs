@@ -1,5 +1,5 @@
 // 配布物の自動検査(npm test)。先に npm run build が要る。GPU のない環境でも、ソフトウェア描画で動く
-// 使い方: node tools/smoke.mjs [--gpu] [--only sand|rock|calm|none]   Chrome の場所は環境変数 CHROME でも指定できる
+// 使い方: node tools/smoke.mjs [--gpu] [--only sand|rock|calm|none|gpu]   Chrome の場所は環境変数 CHROME でも指定できる
 import puppeteer from 'puppeteer-core';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -16,8 +16,8 @@ const ok = (name, pass, info = '') => {
 
 // 1) 配布物と型定義
 for (const [f, max] of [
-  ['geowater.js', 200],
-  ['geowater.standalone.js', 340],
+  ['geowater.js', 215],
+  ['geowater.standalone.js', 355],
 ]) {
   const kb = zlib.gzipSync(fs.readFileSync('dist/' + f)).length / 1024;
   ok(`dist/${f}`, kb < max, `圧縮時 ${kb.toFixed(0)} KB (上限 ${max})`);
@@ -137,7 +137,7 @@ try {
   const GL = process.argv.includes('--gpu') ? [] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
   const live = async (scene) => {
     const b = await launch(GL, scene);
-    const [p, errs] = await open(b, { scene, level: 2, quality: 'low', override: TINY, manual: '', preserve: '' });
+    const [p, errs] = await open(b, { scene, level: 2, quality: 'low', override: TINY, manual: '', preserve: '', renderer: 'webgl' });
     const r = await p.evaluate(() => {
       const T = w.water;
       if (!T) return { err: window.err };
@@ -228,6 +228,47 @@ try {
     );
     await b.close();
   };
+  // WebGPU で描き、途中で使えなくなったら WebGL2 で続ける。本物の GPU が要るので、ない環境では WebGL2 になることだけを確かめる
+  const gpu = async () => {
+    const real = process.argv.includes('--gpu'),
+      b = await launch(GL, 'gpu');
+    const [p, errs] = await open(b, { scene: 'rock', level: 3, quality: 'low', override: TINY, tween: 'on' });
+    const r = await p.evaluate(async () => {
+      const until = async (f) => {
+          for (let i = 0; i < 2400 && !f(); i++) await new Promise((r) => setTimeout(r, 50));
+          return !!f();
+        },
+        look = () => {
+          const c = document.createElement('canvas');
+          c.width = 80;
+          c.height = 55;
+          const g = c.getContext('2d');
+          w.renderer.render(w.scene3, w.camera);
+          g.drawImage(w.canvas, 0, 0, 80, 55);
+          const q = g.getImageData(0, 0, 80, 55).data;
+          let n = 0;
+          for (let i = 0; i < q.length; i += 4) if (q[i + 3] > 250 && q[i] + q[i + 1] + q[i + 2] > 60) n++;
+          return n / 4400;
+        },
+        o = { first: w.backend, err: window.err };
+      o.runs = await until(() => w.water?.time > 0.5);
+      o.area = look();
+      o.bad = w.renderer.errors || [];
+      if (w.backend === 'webgpu') {
+        w.renderer.device.destroy();
+        await until(() => w.backend === 'webgl2' && w.water?.time > 0.3);
+        o.then = w.backend;
+        o.area2 = look();
+      }
+      return o;
+    });
+    ok(
+      real ? 'WebGPU で描き、失われたら WebGL2 で続ける' : 'GPU のない環境では WebGL2 で描く',
+      r.runs && r.area > 0.15 && !r.bad.length && !errs.length && (r.first === 'webgpu' ? r.then === 'webgl2' && r.area2 > 0.15 : !real),
+      JSON.stringify(r) + errs.join(' | '),
+    );
+    await b.close();
+  };
   const none = async () => {
     const n = await launch(['--disable-gpu', '--disable-webgl', '--disable-webgl2', '--disable-3d-apis'], 'b');
     const seen = async (attrs, inner) => {
@@ -260,7 +301,7 @@ try {
     await n.close();
   };
   const only = process.argv[process.argv.indexOf('--only') + 1],
-    parts = { sand: () => live('sand'), rock: () => live('rock'), calm, none };
+    parts = { sand: () => live('sand'), rock: () => live('rock'), calm, none, gpu };
   await Promise.all((parts[only] ? [parts[only]] : Object.values(parts)).map((f) => f()));
 } finally {
   clearTimeout(kill);

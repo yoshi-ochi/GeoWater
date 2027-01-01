@@ -61,11 +61,11 @@ vec4 look(vec2 uv, vec2 r) {
 const cubic = (k) => /* glsl */ `
 vec4 cubic${k}(vec2 uv) {
   vec2 n = vec2(textureSize(tC${k}, 0)), p = uv * n, c = floor(p - 0.5) + 0.5, f = p - c;
-  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f *
-      (-0.5 + 0.5 * f), w = w1 + w2;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f *
+      f * (-0.5 + 0.5 * f), w = w1 + w2;
   vec2 a = (c - 1.0) / n, b = (c + w2 / w) / n, d = (c + 2.0) / n;
-  vec4 m = textureLod(tC${k}, b, 0.0), l = textureLod(tC${k}, vec2(a.x, b.y), 0.0), r = textureLod(tC${k}, vec2(d.x, b.y), 0.0), t =
-      textureLod(tC${k}, vec2(b.x, a.y), 0.0), u = textureLod(tC${k}, vec2(b.x, d.y), 0.0);
+  vec4 m = textureLod(tC${k}, b, 0.0), l = textureLod(tC${k}, vec2(a.x, b.y), 0.0), r = textureLod(tC${k}, vec2(d.x, b.y), 0.0),
+      t = textureLod(tC${k}, vec2(b.x, a.y), 0.0), u = textureLod(tC${k}, vec2(b.x, d.y), 0.0);
   vec4 o = m * (w.x * w.y) + l * (w0.x * w.y) + r * (w3.x * w.y) + t * (w.x * w0.y) + u * (w.x * w3.y);
   o /= w.x * w.y + (w0.x + w3.x) * w.y + (w0.y + w3.y) * w.x;
   vec4 lo = min(m, min(min(l, r), min(t, u))), hi = max(m, max(max(l, r), max(t, u)));

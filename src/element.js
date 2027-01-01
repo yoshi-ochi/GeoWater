@@ -89,6 +89,10 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     if (this.getAttribute('poster')) this._showPoster(this.getAttribute('poster'));
     c.addEventListener('webglcontextlost', () => this._showPoster());
     c.addEventListener('webglcontextrestored', () => this._hidePoster());
+    c.addEventListener(
+      'geowater-gpu-lost',
+      () => c === this.canvas && this.getAttribute('renderer') !== 'webgpu' && this._useGL(),
+    );
     this._mq = matchMedia('(prefers-reduced-motion: reduce)');
     this._mq.addEventListener('change', (this._onMotion ||= () => this._motion()));
     // 止めて見せるときは最初の1枚まで数秒かかるので、同じ構図なら同梱の静止画でつなぐ
@@ -104,6 +108,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
       this._showPoster();
     this.ready = this._init(c);
     this.ready.catch((e) => {
+      if (c !== this.canvas) return; // WebGL2 でやり直している
       this.renderer?.dispose();
       if (!this._on) return;
       c.remove();
@@ -212,12 +217,37 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
       return null;
     }
   }
+  /** WebGPU が途中で使えなくなったら、同じ視点のまま WebGL2 で作り直す */
+  _useGL() {
+    const o = this.orbit;
+    this._back = null;
+    this.disconnectedCallback();
+    this._noGPU = true;
+    this.connectedCallback();
+    if (o?.moved)
+      this.ready.then(
+        () => this.orbit && ((this.orbit.moved = true), this.orbit.set({ az: o.az, pol: o.pol, d: o.d, t: o.t.toArray() }, true)),
+        () => {},
+      );
+    return this.ready;
+  }
   async _init(c) {
+    try {
+      await this._build(c);
+    } catch (e) {
+      if (this.backend !== 'webgpu' || c !== this.canvas || this.getAttribute('renderer') === 'webgpu') throw e;
+      console.warn('GeoWater: WebGPU failed, using WebGL2', e);
+      await this._useGL();
+    }
+  }
+  async _build(c) {
     await new Promise((r) => setTimeout(r));
-    if (!this._on) return; // 直後にスクリプトが設定した属性も拾う
+    if (c !== this.canvas) return; // 直後にスクリプトが設定した属性も拾う
     const want = this.getAttribute('renderer'); // 'webgl' = 必ず WebGL2, それ以外は WebGPU を優先し、使えなければ WebGL2
-    const gpu = want === 'webgl' ? null : await GPURenderer.create({ canvas: c, powerPreference: 'high-performance' });
-    if (!this._on) return gpu?.dispose();
+    this.backend = null;
+    const gpu =
+      want === 'webgl' || this._noGPU ? null : await GPURenderer.create({ canvas: c, powerPreference: 'high-performance' });
+    if (c !== this.canvas) return gpu?.dispose();
     const r = (this.renderer =
       gpu ||
       new THREE.WebGLRenderer({
@@ -261,7 +291,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
       walls: this.getAttribute('walls') !== 'off',
       override: JSON.parse(this.getAttribute('override') || '{}'),
     });
-    if (!this._on) {
+    if (c !== this.canvas) {
       water.dispose();
       r.dispose();
       return;
@@ -547,6 +577,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     this._note?.remove();
     this._credit?.remove();
     this.canvas?.remove();
+    this.canvas = null;
     for (const k of this._kids || []) k.hidden = false;
     this._shown = false;
     this._on = false;

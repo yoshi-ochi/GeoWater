@@ -122,6 +122,15 @@ export class Tween {
     this.want = false;
     this.on = false;
   }
+  /** 前もって準備しておくもの(処理と、その書き込み先) */
+  passes() {
+    return [
+      [this.keepMat, this.kept[0].rt],
+      [this.moveMat, this.motion],
+      [this.warpMat, this.mixed],
+      [this.showMat, null],
+    ];
+  }
   start() {
     if (this.want) return;
     this.want = true;

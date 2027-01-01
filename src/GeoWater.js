@@ -250,8 +250,31 @@ export class GeoWater extends THREE.Group {
     r.setRenderTarget(t);
     await Promise.all([a, r.compileAsync(scr, this._qCam)]);
   }
+  /** 設定を変えたら、次に変わりそうな組み合わせのシェーダーを、落ち着いてから裏で用意する(WebGPU) */
+  _soon() {
+    if (!this.renderer.isGPURenderer || !this._preloaded) return;
+    const id = (this._soonId = (this._soonId || 0) + 1);
+    setTimeout(() => {
+      const S = this.shared;
+      if (this._dead || id !== this._soonId) return;
+      const k = S.uScene.value,
+        u = +!!this._terrain;
+      return this.renderer.variant(
+        [
+          { uScene: 1 - k, uRock: 1 - k },
+          { uTurb: 1 - S.uTurb.value },
+          { uUser: 1 - u },
+          { uWire: 1 },
+          { uWire: 2 },
+          { uWire: 3 },
+        ],
+        () => id === this._soonId,
+      );
+    }, 800);
+  }
   /** もう片方の基質と水中のシェーダーを裏で用意し、切り替えを速くする */
   async preload() {
+    const T = (this._tween ||= new Tween(this)).passes();
     if (this.renderer.isGPURenderer) {
       const P = this.P,
         r = this.renderer,
@@ -259,7 +282,7 @@ export class GeoWater extends THREE.Group {
         q = this._quad.geometry;
       const other = 1 - this.shared.uScene.value;
       if (this.opts.weed) this._initWeed();
-      return r.collect(() => {
+      await r.collect(() => {
         const at = (m, t, g = q, pts = false) => {
           r.setRenderTarget(t);
           r.draw(m, g, pts);
@@ -281,13 +304,17 @@ export class GeoWater extends THREE.Group {
           at(this._wd.draws[0].material, this._gRT, this._wd.draws[0].geometry);
           at(this._wd.draws[1].material, this._sRT, this._wd.draws[1].geometry);
         }
+        for (const [m, t] of T) at(m, t);
         f.dispose();
       });
+      this._preloaded = true;
+      return this._soon();
     }
     const s = new THREE.Scene(),
       m = new THREE.Mesh(this._quad.geometry, this.P['height' + (1 - this.shared.uScene.value)]);
     s.add(m);
     for (const k of ['underPos', 'underVol', 'under']) s.add(new THREE.Mesh(this._quad.geometry, this.P[k]));
+    for (const [p] of T) s.add(new THREE.Mesh(this._quad.geometry, p));
     s.add(new THREE.Mesh(this._pts, this._bubMat));
     s.add(new THREE.Mesh(this._aPts, this._airSub));
     if (this.opts.weed && !this._wd) {
@@ -1671,6 +1698,7 @@ export class GeoWater extends THREE.Group {
     this._murk('plankton');
     this._murk('river');
     this.reset(false);
+    this._soon();
     return this;
   }
   /**
@@ -1800,6 +1828,7 @@ export class GeoWater extends THREE.Group {
     const m = this.P.ground.uniforms.uMurk.value;
     m[kind === 'river' ? 'y' : 'x'] = amount(kind, o[kind]) / 100;
     if (m.x + m.y > 0) this.shared.uTurb.value = 1;
+    this._soon();
     return this;
   }
   setViscosity(v) {

@@ -124,6 +124,11 @@ export class GeoWater extends Group {
   setFoam(kind: Foam): this;
   setSettle(kind: Settle): this;
   setWalls(on: boolean): this;
+  /**
+   * Compute and draw only every 2nd (or 3rd) 60 Hz frame, spread that work over the frames, and fill in the frames between
+   * from the flow of the water and the camera. Roughly halves the work per frame. `<geo-water>` turns this on by itself when needed
+   */
+  setTween(every: boolean | 2 | 3): this;
   setMesh(mode: MeshMode): this;
   /** Where the wireframe comparison is centred: (0, 0) bottom left, (1, 1) top right */
   meshAt(x: number, y: number): this;
@@ -157,6 +162,8 @@ export class GeoWaterElement extends HTMLElement {
   /** The three.js object, once ready */
   readonly water: GeoWater | null;
   readonly canvas: HTMLCanvasElement;
+  /** What the water is drawn with, once ready */
+  readonly backend: 'webgpu' | 'webgl2' | null;
   readonly stats: GeoWaterStats;
   /** True while shown as a still picture (the `motion` attribute, or the reduced-motion setting of the OS) */
   readonly still: boolean;
@@ -196,6 +203,10 @@ export interface GeoWaterAttributes {
   paused?: boolean | '';
   /** Default: follow the reduced-motion setting of the OS */
   motion?: 'full' | 'still';
+  /** Default: WebGPU where it works, otherwise WebGL2. `webgl` always uses WebGL2. Read when the tag is added to the page */
+  renderer?: 'webgl';
+  /** Filling in frames between the computed ones. `auto` (default) only when the device struggles, `on` always, `off` never */
+  tween?: 'auto' | 'on' | 'off';
   /** Picture shown while loading and on devices that cannot draw the water */
   poster?: string;
   terrain?: Terrain | string | null;

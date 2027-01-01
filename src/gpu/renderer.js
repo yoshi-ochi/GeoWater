@@ -49,22 +49,11 @@ export class GPURenderer {
       if (!ad || ad.isFallbackAdapter || ad.info?.isFallbackAdapter) return null;
       const L = ad.limits;
       if (!ad.features.has('float32-filterable') || L.maxColorAttachmentBytesPerSample < 48) return null;
-      const want = ['float32-filterable', 'timestamp-query', 'shader-f16', 'subgroups'].filter((f) => ad.features.has(f));
+      const want = ['float32-filterable', 'timestamp-query'].filter((f) => ad.features.has(f));
       const device = await ad.requestDevice({
         requiredFeatures: want,
         requiredLimits: Object.fromEntries(
-          [
-            'maxColorAttachmentBytesPerSample',
-            'maxSampledTexturesPerShaderStage',
-            'maxStorageBufferBindingSize',
-            'maxBufferSize',
-            'maxStorageTexturesPerShaderStage',
-            'maxStorageBuffersPerShaderStage',
-            'maxComputeWorkgroupStorageSize',
-            'maxComputeInvocationsPerWorkgroup',
-            'maxComputeWorkgroupSizeX',
-            'maxComputeWorkgroupSizeY',
-          ].map((k) => [k, L[k]]),
+          ['maxColorAttachmentBytesPerSample', 'maxSampledTexturesPerShaderStage', 'maxBufferSize'].map((k) => [k, L[k]]),
         ),
       });
       return new GPURenderer(device, ad, opts);
@@ -203,6 +192,34 @@ export class GPURenderer {
     const w = this._want;
     this._want = keep;
     await Promise.all(w);
+  }
+  /** 定数の値を変えた版を、動かしながら少しずつ裏で用意する。values = [{ 名前: 値 }, …]。古くなったら alive() で止める */
+  async variant(values, alive = () => true) {
+    const busy = new Set();
+    for (const v of values)
+      for (const [m, e] of [...this._mats]) {
+        if (!e.to || !e.fix.some((n) => n in v && (m.uniforms[n]?.value ?? 0) !== v[n])) continue;
+        const U = m.uniforms,
+          old = {},
+          keep = this._want;
+        for (const n of e.fix) if (n in v && U[n]) ((old[n] = U[n].value), (U[n].value = v[n]));
+        this._want = [];
+        try {
+          this._pipe(m, e.to.pts, e.to.screen ? null : undefined, e.to.geo, e.to);
+        } finally {
+          for (const n in old) U[n].value = old[n];
+        }
+        const w = this._want;
+        this._want = keep;
+        if (!w.length) continue;
+        for (const q of w) {
+          const d = q.then(() => busy.delete(d));
+          busy.add(d);
+        }
+        await new Promise((r) => setTimeout(r, 30)); // 描画の合間に
+        while (busy.size > 3) await Promise.race(busy);
+        if (this._dead || !alive()) return;
+      }
   }
   dispose() {
     this._dead = true;
@@ -498,15 +515,22 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     }
     return [e, t];
   }
-  _pipe(m, pts, target, geo) {
+  _pipe(m, pts, target, geo, to) {
     const screen = target === null,
-      sig = screen ? this.format : this._rt(target).sig,
+      sig = to ? to.sig : screen ? this.format : this._rt(target).sig,
       [e, t] = this._mat(m, pts, screen),
       k = `${t.k}/${sig}/${m.side}`;
     let p = e.pipe.get(k);
     if (p && (p.pipe || this._want)) return [t, p];
-    const depth = !screen && target.depthBuffer,
-      fm = screen ? [this.format] : this._rt(target).c.map((g) => g.fmt);
+    const { depth, fm } = (to ||= {
+      sig,
+      pts,
+      geo,
+      screen,
+      depth: !screen && target.depthBuffer,
+      fm: screen ? [this.format] : this._rt(target).c.map((g) => g.fmt),
+    });
+    e.to ||= to; // 組み合わせ違いを先に用意するとき(variant)に使う
     const on = m.blending === THREE.CustomBlending || (m.transparent && m.blending !== THREE.NoBlending);
     const c = { srcFactor: FACTOR[m.blendSrc], dstFactor: FACTOR[m.blendDst], operation: EQ[m.blendEquation] };
     const desc = {
