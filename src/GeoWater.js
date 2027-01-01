@@ -268,6 +268,7 @@ export class GeoWater extends THREE.Group {
         if (other) {
           at(P.pool, R.bed0);
           at(P.surfCopy, R.surfP);
+          at(P.mapCopy, R.map);
         } else at(P.bedUp, R.state[0]);
         at(P.underPos, this._gRT);
         at(P.underVol, this._uRT);
@@ -415,6 +416,7 @@ export class GeoWater extends THREE.Group {
         uWaveB: Array.from({ length: 5 }, () => new THREE.Vector4()),
       }),
       surfCopy: pass(SS.COPY_FS, { tSrc: null }),
+      mapCopy: pass(SS.MAP_COPY_FS, { tSrc: null, tAge: null, uK: 0 }),
       surface: pass(SS.SURFACE_FS, {
         tPrev: null,
         uKeep: 0,
@@ -636,7 +638,6 @@ export class GeoWater extends THREE.Group {
         uSeedW: new THREE.Vector4(),
       }),
     };
-    for (const k in this.renderer.kernels) if (this.P[k]) this.P[k].kernel = this.renderer.kernels[k]; // WebGPU の計算シェーダー版
     this.P.vol.uniforms.uFroth = this.shared.uFroth;
     this.P.lace.uniforms.uNet = this.P.stay.uniforms.uNet = this.shared.uNet;
   }
@@ -1186,6 +1187,7 @@ export class GeoWater extends THREE.Group {
           g = (v, m) => Math.max(Math.abs(v) - m, 0),
           d = Math.hypot(g(c.x, 1), g(c.y, 0.1), g(c.z, 1)) * this._gU.uPixel.value;
         this._far = d > 0.0017;
+        this._px = d;
         this._run('air', this._nRT, {});
         if (!this._far) this._points(this._grnMat, this._nRT, false);
         if (d < 0.003) this._points(this._airMat, this._nRT, false);
@@ -1982,11 +1984,12 @@ export class GeoWater extends THREE.Group {
           this.shared.uTurb.value = 0;
         }
       } // 0 に戻しても、残った濁りが薄まるまで描く
+      if (!db) return this._stepSmall(dt, st); // 残りは、このあとの1歩にまとめる
       this._run('ground', R.ground[1], {
         tState: st,
         tGround: R.ground[0].texture,
         tImpact: R.impact.texture,
-        uDt: dt,
+        uDt: db,
         uKs: ph.ks,
         uDrain: ph.drain,
         uDry: ph.dry,
@@ -2006,7 +2009,7 @@ export class GeoWater extends THREE.Group {
         tSedB: s ? R.bed0.texture : R.sed[0].textures[1],
         tVol: R.foam[0].textures[3],
         tEddy: R.eddy.texture,
-        uDt: dt,
+        uDt: db,
         uTime: this.time,
         uScene: s,
       });
@@ -2019,7 +2022,7 @@ export class GeoWater extends THREE.Group {
         tState: st,
         tBedN: R.bed.textures[0],
         tFoam: fF,
-        uDt: dt,
+        uDt: db,
         uTime: this.time,
         uScene: s,
       });
@@ -2032,11 +2035,11 @@ export class GeoWater extends THREE.Group {
         tFoamK: fK,
         tVol: R.foam[0].textures[3],
         tDens: R.dens.texture,
-        uDt: dt,
+        uDt: db,
         uFrame: this.frame,
       });
       R.patch.reverse();
-      if (db) {
+      {
         const p = R.plume[0].textures;
         this._run('vortSim', R.vort[1], {
           tPos: R.vort[0].textures[0],
@@ -2096,7 +2099,7 @@ export class GeoWater extends THREE.Group {
         tFlowUV: fU,
         tEddy: R.eddy.texture,
         tBedN: R.bed.textures[0],
-        uDt: dt,
+        uDt: db,
         uTime: this.time,
         uStir: stir,
         uScene: s,
@@ -2104,10 +2107,9 @@ export class GeoWater extends THREE.Group {
       this._run('sed', R.sed[1], { ...sd, tSed: R.sed[0].textures[0], tSedB: R.sed[0].textures[1], uCf: ph.cf, uInit: 0 });
       R.sed.reverse();
       const [sS, sB] = R.sed[0].textures;
-      if (db && !this._far) {
+      if (!this._far) {
         this._run('grain', R.grain[1], {
           ...sd,
-          uDt: db,
           tPos: R.grain[0].textures[0],
           tVel: R.grain[0].textures[1],
           tSed: sS,
@@ -2130,7 +2132,7 @@ export class GeoWater extends THREE.Group {
         tMap: R.map.texture,
         tEddy: R.eddy.texture,
         tBedN: R.bed.textures[0],
-        uDt: dt,
+        uDt: db,
         uTime: this.time,
         uSpray: L.spray,
         uFoamGain: L.foam,
@@ -2140,26 +2142,53 @@ export class GeoWater extends THREE.Group {
       });
       R.white.reverse();
       this._points(this._impMat, R.impact, true);
-      if (this._flOn) this._stepFloats(dt);
-      if (this._weedOn) this._stepWeed(dt);
-      for (let i = 0; i < 2; i++) {
-        this._run('wavelet', R.rip[1], {
-          tRip: R.rip[0].texture,
-          tState: st,
-          tImpact: R.impact.texture,
-          tFoam: fF,
-          tEddy: R.eddy.texture,
-          uDt: dt / 2,
-          uTime: this.time,
-          uFirst: i ? 0 : 1,
-        });
-        R.rip.reverse();
-      }
+      this._drops = true;
+      this._stepSmall(dt, st);
     });
+  }
+  /** 細かい刻みが要るもの: 浮く物、海藻、落ちた粒の波紋 */
+  _stepSmall(dt, st) {
+    const R = this.R;
+    if (this._flOn) this._stepFloats(dt);
+    if (this._weedOn) this._stepWeed(dt);
+    for (let i = 0; i < 2; i++) {
+      this._run('wavelet', R.rip[1], {
+        tRip: R.rip[0].texture,
+        tState: st,
+        tImpact: R.impact.texture,
+        tFoam: R.foam[0].textures[0],
+        tEddy: R.eddy.texture,
+        uDt: dt / 2,
+        uTime: this.time,
+        uFirst: this._drops ? 1 : 0,
+      });
+      this._drops = false;
+      R.rip.reverse();
+    }
+  }
+  /** 泡の地図の大きさを、画面の1画素が水面で占める長さ px[m] に合わせる。1画素より細かいマスは見えないので作らない */
+  _fitMap(px) {
+    const R = this.R,
+      n = this.q.map,
+      now = R.map.height / n;
+    let k = 1;
+    for (const s of [Math.SQRT1_2, 0.5]) if (2 / (n * s) < px * (s < now ? 0.95 : 1.05)) k = s;
+    const h = Math.round((n * k) / 8) * 8;
+    if (h === R.map.height) return;
+    const old = R.map.height,
+      w = h * 1.125;
+    R.map2.setSize(w, h);
+    this._run('mapCopy', R.map2, { tSrc: R.map.texture, tAge: R.map.textures[1], uK: Math.max(0, Math.log2(old / h)) });
+    [R.map, R.map2] = [R.map2, R.map];
+    R.map2.setSize(w, h);
+    R.live.setSize(w, h);
+    this._mapMat.uniforms.uTexel.value = h / 2;
+    this.shared.tMap.value = R.map.texture;
   }
   /** 泡の地図: 水に乗った泡(live)を描き、取り残された泡は地面に留める(map) */
   _lay() {
     const R = this.R;
+    if (this._px) this._guard(() => this._fitMap(this._px));
     this._guard(() => {
       const pk = R.pick.map((t) => t.texture),
         pu = this._pkMat.uniforms;

@@ -341,6 +341,20 @@ export const COPY_FS =
   COMMON +
   /* glsl */ `out vec4 outColor; uniform sampler2D tSrc; void main() { outColor = texelFetch(tSrc, ivec2(gl_FragCoord.xy), 0); }`;
 
+// 泡の地図の大きさを変えるときの写し替え(uK = 縮める段数)
+export const MAP_COPY_FS =
+  COMMON +
+  /* glsl */ `
+in vec2 vUv;
+layout(location=0) out vec4 outColor;
+layout(location=1) out vec4 outAge;
+uniform sampler2D tSrc, tAge;
+uniform float uK;
+void main() {
+  outColor = textureLod(tSrc, vUv, uK);
+  outAge = textureLod(tAge, vUv, 0.0);
+}`;
+
 // さざ波(重力-表面張力波の分散関係)50cm タイル
 export const RIPPLE_FS =
   COMMON +

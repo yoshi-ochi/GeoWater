@@ -1,5 +1,6 @@
 // WebGPU の処理ごとの GPU 時間: node tools/passgpu.mjs 場所 強さ 視点 [幅=1440] [高さ=900]
 // N=2 で1コマに2回進める(重い端末の動き)。既定は1回。RES=内部解像度の倍率, AT=始める秒, Q=属性, K=コマ数
+import './fresh.mjs';
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 const [, , sc = 'sand', lv = 2, v = 'oblique', W = 1440, H = 900] = process.argv,

@@ -1,5 +1,6 @@
 // 続けて描いたときの1コマの時間を、2つの描き方で交互に比べる: node tools/bench.mjs 場所 強さ 視点 [A=webgl] [B=webgpu] [回数=3]
 // 画面の更新待ちを除いた GPU と CPU の合計。N=1コマに進める回数, RES=内部解像度の倍率, Q/QA/QB=属性, SIZE=1440x900
+import './fresh.mjs';
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 const [, , sc = 'sand', lv = 2, v = 'oblique', A = 'webgl', B = 'webgpu', rep = 3] = process.argv,
@@ -16,7 +17,8 @@ setTimeout(
   },
   +(E.T || 58) * 1000,
 ).unref();
-const open = async (ren, q) => {
+// KA / KB = 計算シェーダー版を外す処理の名前(カンマ区切り)
+const open = async (ren, q, off) => {
   const p = await b.newPage();
   ps.push(p);
   p.on('pageerror', (e) => console.log('ERR', e.message.slice(0, 400)));
@@ -25,12 +27,13 @@ const open = async (ren, q) => {
   await p.goto(`http://localhost:${E.PORT || 5188}/shot.html?scene=${sc}&level=${lv}&renderer=${ren}&${E.Q || ''}&${q || ''}`);
   await p.waitForFunction('window.ready', { timeout: 50000 });
   await p.evaluate(
-    async (v, res) => {
+    async (v, res, off, PR) => {
       const W = w.water,
         R = w.renderer,
         g = R.getContext();
       w.setView(v, true);
-      w.pixelRatio = 1.571;
+      for (const k of off.split(',')) if (W.P[k]) W.P[k].kernel = null;
+      w.pixelRatio = PR;
       w.resize();
       W.resolution = res;
       window.sync = async () => {
@@ -65,11 +68,13 @@ const open = async (ren, q) => {
     },
     v,
     +(E.RES || 0.74),
+    off || '',
+    +(E.PR || 1.571),
   );
   return p;
 };
-const pa = await open(A, E.QA),
-  pb = await open(B, E.QB),
+const pa = await open(A, E.QA, E.KA),
+  pb = await open(B, E.QB, E.KB),
   out = [[], []];
 for (let i = 0; i < +rep; i++)
   for (const k of i % 2 ? [1, 0] : [0, 1]) {
@@ -87,5 +92,7 @@ console.log(
     )
     .join(' / '),
 );
+const rt = out[0].map((x, i) => out[1][i][0] / x[0]);
+console.log('  B/A の比', rt.map((x) => x.toFixed(3)).join(' '), '中央', md(rt).toFixed(3));
 for (const p of ps) await p.close();
 process.exit(0);

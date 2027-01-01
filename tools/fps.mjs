@@ -1,4 +1,5 @@
 // 実際の再生での fps と自動解像度: node tools/fps.mjs [幅] [高さ] [画素密度]。Q=floats=none で属性を足せる
+import './fresh.mjs';
 import puppeteer from 'puppeteer-core'; import fs from 'node:fs';
 const [, , W = 1440, H = 900, D = 2] = process.argv; const b = await puppeteer.connect({ browserWSEndpoint: fs.readFileSync('shots/ws.txt', 'utf8'), defaultViewport: null }); const p = await b.newPage(); setTimeout(async () => { await p.close().catch(() => {}); process.exit(2); }, +(process.env.T || 85) * 1000).unref(); p.setDefaultTimeout(0); p.setDefaultNavigationTimeout(0);
 p.on('pageerror', (e) => console.log('ERR', e.message)); p.on('console', (m) => { if (m.type() === 'error') console.log(m.text().slice(0, 300)); });

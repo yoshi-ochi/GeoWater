@@ -3,13 +3,12 @@
 import { spawnSync } from 'node:child_process';
 const S = {
   sand: [
-    ['sand', 2, '1', 'oblique,low'],
-    ['sand', 3, '1.5', 'shore,close,under,section'],
+    ['sand', 2, '5', 'oblique,low'],
+    ['sand', 3, '4', 'oblique,shore,close'],
   ],
-  rock: [
-    ['rock', 3, '1', 'close,shore,under,low'],
-    ['rock', 2, '2', 'oblique'],
-  ],
+  sand2: [['sand', 3, '2.5', 'under,section,split']],
+  rock: [['rock', 3, '3', 'close,shore,low']],
+  rock2: [['rock', 2, '4', 'oblique,under']],
   more: [
     ['sand', 3, '4', 'oblique,split', 'floats=both&plankton=0.5&river=0.3'],
     ['rock', 2, '4', 'oblique,under', 'floats=both&river=0.4'],

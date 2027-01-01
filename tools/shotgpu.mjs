@@ -1,5 +1,6 @@
 // WebGPU と WebGL2 を同じ乱数で進めて、絵を比べる: node tools/shotgpu.mjs 場所 強さ 秒,秒 視点,視点 [A=webgl] [B=webgpu]
 // A, B は renderer の値(webgl / webgpu)。Q=属性, QA/QB=片方だけの属性, N=2 で2コマまとめ, OUT=名前 で絵を書き出す
+import './fresh.mjs';
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
@@ -19,7 +20,8 @@ setTimeout(
   },
   +(E.T || 110) * 1000,
 ).unref();
-const shoot = async (ren, N, extra) => {
+// base = 比較の基準(軽量化を始める前の版を PA=5190 で配る。作り方は docs/review-log.md)
+const shoot = async (ren, N, extra, base) => {
   const p = await b.newPage(),
     out = [];
   pages.push(p);
@@ -28,10 +30,11 @@ const shoot = async (ren, N, extra) => {
   await p.setViewport({ width: W, height: H });
   const t0 = Date.now();
   await p.goto(
-    `http://localhost:${E.PORT || 5188}/shot.html?scene=${sc}&level=${lv}&renderer=${ren}&${E.Q || ''}&${extra || ''}`,
+    `http://localhost:${base ? E.PA || 5190 : E.PORT || 5188}/shot.html?scene=${sc}&level=${lv}&renderer=${ren}&${E.Q || ''}&${extra || ''}`,
   );
   await p.waitForFunction('window.ready', { timeout: 90000 });
   const load = Date.now() - t0;
+  await p.evaluate((v) => (w.setView(v, true), w.draw()), V[0]); // 視点に応じた準備(泡の地図の大きさなど)を先に済ませる
   let last = 0;
   for (const t of T)
     for (const v of V) {
@@ -87,7 +90,7 @@ if (A === 'webgl' && !E.FRESH && all.every((f) => fs.existsSync(f)))
     return [d.readUInt32LE(0), d.readUInt32LE(4), d.subarray(8)];
   });
 else {
-  a = await shoot(A, +(E.NA || 1), E.QA);
+  a = await shoot(A, +(E.NA || 1), E.QA, A === 'webgl');
   if (A === 'webgl') {
     fs.mkdirSync('shots/ref', { recursive: true });
     a.forEach(([x, y, d], i) => {

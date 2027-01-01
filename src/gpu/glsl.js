@@ -906,23 +906,20 @@ const ALIGN = {
 /**
  * 頂点とフラグメントの GLSL を、1つの束縛の組で使える WGSL にする
  * opt.fix = 定数として埋め込む uniform の値
- * opt.compute = { formats: 出力の形式, size: 1組の大きさ, roots/globals/code: 手書きの入口と、そこで使う GLSL の名前 }
  * opt.points = 点を四角形として描く, opt.screen = 画面へ直接描く(上下が逆), opt.noDepth = gl_FragDepth を捨てる
  */
 export function translate(vs, fs, opt = {}) {
-  const S = opt.compute ? { compute: fs } : { vertex: vs, fragment: fs },
-    E = {},
-    K = opt.compute;
+  const S = { vertex: vs, fragment: fs },
+    E = {};
   for (const k in S) {
     const e = (E[k] = new Emit(parse(preprocess(S[k])), k, opt));
-    for (const n of K?.roots || ['main']) e.func(e.by.get(n)[0]);
-    for (const n of K?.globals || []) ((e.sc = []), e.find(n), K.sampled?.includes(n) && e.sampled.add(n));
+    e.func(e.by.get('main')[0]);
   }
   const V = E.vertex,
-    F = E.fragment || E.compute,
+    F = E.fragment,
     uni = new Map(),
     tex = new Map();
-  for (const e of Object.values(E))
+  for (const e of [V, F])
     for (const n of e.ast.order)
       if (e.used.has(n)) {
         const g = e.ast.globals.get(n);
@@ -948,7 +945,7 @@ export function translate(vs, fs, opt = {}) {
     t.binding = b++;
     if (t.sampled) t.sampler = b++;
   }
-  const nm = (n) => F.name(n);
+  const nm = (n) => V.name(n);
   const common = [
     'diagnostic(off, derivative_uniformity);',
     `struct U_ { tgt_: vec4f, ${[...uni.values()].map((u) => `${nm(u.name)}: ${u.len ? `array<${W[u.type]}, ${u.len}>` : W[u.type]},`).join(' ')} }`,
@@ -974,37 +971,6 @@ export function translate(vs, fs, opt = {}) {
       );
     return [...o, ...e.help.values(), ...e.code];
   };
-  const outs = F.ast.order
-    .filter((n) => F.ast.globals.get(n).q === 'out')
-    .map((n, i) => ({ n, loc: F.ast.globals.get(n).loc ?? i }))
-    .sort((a, c) => a.loc - c.loc);
-  if (K) {
-    // 全画面の計算を、計算シェーダーとして出す。K.code があれば入口はそちら(共有メモリを使う手書きの部分)
-    const at = b;
-    if (!K.code) for (const o of outs) F.used.add(o.n);
-    const store = outs.map(
-        (o) => `@group(0) @binding(${at + o.loc}) var o${o.loc}_: texture_storage_2d<${K.formats[o.loc]}, write>;`,
-      ),
-      [x, y] = K.size || [8, 8],
-      main = K.code || [
-        `@compute @workgroup_size(${x}, ${y}) fn cs_(@builtin(global_invocation_id) g: vec3u) {`,
-        'if (any(g.xy >= vec2u(u_.tgt_.xy))) { return; }',
-        F.builtin.has('gl_FragCoord') ? 'gl_FragCoord = vec4f(vec2f(g.xy) + 0.5, 0.0, 1.0);' : '',
-        F.used.has('vUv') ? 'vUv = (vec2f(g.xy) + 0.5) / u_.tgt_.xy;' : '',
-        'main_();',
-        ...outs.map((o) => `textureStore(o${o.loc}_, g.xy, ${nm(o.n)});`),
-        '}',
-      ];
-    return {
-      compute: [...common, ...store, ...decl(F), ...[main].flat()].join('\n'),
-      uniforms: [...uni.values()],
-      uniformSize: Math.ceil(off / 16) * 16,
-      textures,
-      outs: outs.length,
-      store: at,
-      size: [x, y],
-    };
-  }
   // フラグメント側が読む受け渡しだけを通す
   const vary = F.ast.order.filter((n) => F.ast.globals.get(n).q === 'in' && F.used.has(n)).map((n) => F.ast.globals.get(n));
   const pc = F.builtin.has('gl_PointCoord');
@@ -1017,45 +983,6 @@ export function translate(vs, fs, opt = {}) {
   const attrs = V.ast.order
     .filter((n) => V.ast.globals.get(n).q === 'in' && V.used.has(n))
     .map((n, i) => ({ name: n, type: V.ast.globals.get(n).t, location: i }));
-  // 点: 頂点の計算を1粒1回だけ計算シェーダーで済ませ、見える粒の結果だけを詰めて並べる(pts_)。描画はそれを四角形に広げるだけ
-  const gather = opt.points && {
-    stride: 16 * (1 + vary.length),
-    buf: b,
-    arg: b + 1,
-    compute: [
-      ...common,
-      ...decl(V),
-      `@group(0) @binding(${b}) var<storage, read_write> pts_: array<vec4f>;`,
-      `@group(0) @binding(${b + 1}) var<storage, read_write> arg_: array<atomic<u32>, 5>;`,
-      '@compute @workgroup_size(64) fn cs_(@builtin(global_invocation_id) g: vec3u) {',
-      'if (g.x >= atomicLoad(&arg_[4])) { return; }',
-      'gl_VertexID = i32(g.x);',
-      'main_();',
-      'let p = gl_Position; let s = gl_PointSize;',
-      'if (s <= 0.0 || any(abs(p.xy) > p.w * (1.0 + s / u_.tgt_.xy))) { return; }',
-      `let k = atomicAdd(&arg_[1], 1u) * ${1 + vary.length}u;`,
-      'pts_[k] = vec4f(p.xy, s, p.w);',
-      ...vary.map((g, i) => {
-        const n = size(g.t),
-          v = nm(g.n);
-        return `pts_[k + ${i + 1}u] = ${n === 4 ? v : `vec4f(${v}${', 0.0'.repeat(4 - n)})`};`;
-      }),
-      '}',
-    ].join('\n'),
-    vertex: [
-      ...common,
-      `@group(0) @binding(${b}) var<storage, read> pts_: array<vec4f>;`,
-      link,
-      '@vertex fn vs_(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> V_ {',
-      `let k = ii * ${1 + vary.length}u; let p = pts_[k]; var o: V_;`,
-      'let c = vec2f(f32(vi & 1u), f32(vi >> 1u));',
-      'let q = p.xy + (c * 2.0 - 1.0) * p.z / u_.tgt_.xy * p.w;',
-      pc ? 'o.pc = vec2f(c.x, 1.0 - c.y);' : '',
-      `o.pos = vec4f(q.x, ${opt.screen ? 'q.y' : '-q.y'}, 0.5 * p.w, p.w);`,
-      ...vary.map((g, i) => `o.v_${g.n} = pts_[k + ${i + 1}u]${['.x', '.xy', '.xyz', ''][size(g.t) - 1]};`),
-      'return o; }',
-    ].join('\n'),
-  };
   const ids = V.builtin.has('gl_VertexID') || opt.points,
     iid = V.builtin.has('gl_InstanceID') || opt.points;
   const ve = [
@@ -1081,6 +1008,9 @@ export function translate(vs, fs, opt = {}) {
     ...vary.map((g) => `o.v_${g.n} = ${nm(g.n)};`),
     'return o; }',
   ];
+  const outs = F.ast.order
+    .filter((n) => F.ast.globals.get(n).q === 'out')
+    .map((n, i) => ({ n, loc: F.ast.globals.get(n).loc ?? i }));
   for (const o of outs) F.used.add(o.n);
   const depth = F.builtin.has('gl_FragDepth') && !opt.noDepth;
   const fe = [
@@ -1094,7 +1024,7 @@ export function translate(vs, fs, opt = {}) {
     F.builtin.has('gl_FrontFacing') ? `gl_FrontFacing = ff;` : '',
     pc ? 'gl_PointCoord = i.pc;' : '',
     'main_();',
-    `return F_(${[...outs.map((o) => nm(o.n)), ...(depth ? ['gl_FragDepth'] : [])].join(', ')}); }`,
+    `return F_(${[...outs.sort((a, c) => a.loc - c.loc).map((o) => nm(o.n)), ...(depth ? ['gl_FragDepth'] : [])].join(', ')}); }`,
   ];
   return {
     vertex: [...common, ...decl(V), ...ve].join('\n'),
@@ -1104,7 +1034,6 @@ export function translate(vs, fs, opt = {}) {
     textures,
     attrs,
     outs: outs.length,
-    gather,
   };
 }
 export { preprocess, parse };
