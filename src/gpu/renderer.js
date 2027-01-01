@@ -35,6 +35,8 @@ const FACTOR = {
 const EQ = { [THREE.AddEquation]: 'add', [THREE.MaxEquation]: 'max', [THREE.MinEquation]: 'min' };
 const ALIGN = 256,
   RING = 1 << 21;
+// めったに変わらない値。シェーダーに定数として埋め込み、通らない分岐を消す(値が変わると別のシェーダーになる)
+const FIX = ['uScene', 'uDebug', 'uNet', 'uFroth', 'uTurb', 'uUser', 'uRock', 'uWood', 'uWire', 'uZero', 'uZero2', 'uZero3'];
 let uid = 1;
 
 export class GPURenderer {
@@ -467,10 +469,18 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       e = { v: m.version, tr: new Map(), pipe: new Map() };
       this._mats.set(m, e);
     }
-    const k = (pts ? 'p' : '') + (screen ? 's' : '');
+    const U = m.uniforms,
+      fix = {};
+    let k = (pts ? 'p' : '') + (screen ? 's' : '');
+    for (const n of (e.fix ||= FIX.filter((n) =>
+      new RegExp(`uniform [^;]*\\b${n}\\b`).test(m.vertexShader + m.fragmentShader),
+    ))) {
+      fix[n] = U[n]?.value ?? 0;
+      k += ',' + fix[n];
+    }
     let t = e.tr.get(k);
     if (!t) {
-      t = translate(m.vertexShader, m.fragmentShader, { points: pts, screen, noDepth: screen });
+      t = translate(m.vertexShader, m.fragmentShader, { points: pts, screen, noDepth: screen, fix });
       t.id = uid++;
       t.k = k;
       const d = this.device;

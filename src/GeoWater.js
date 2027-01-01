@@ -939,7 +939,8 @@ export class GeoWater extends THREE.Group {
           tSpr: { value: this._wRT.texture },
           tFVol: { value: this._vRT.texture },
           uExposure: this.shared.uExposure,
-          uMesh: (this._mesh = { value: new THREE.Vector4(0.5, 0.5, 0.22, 0) }),
+          uMesh: (this._mesh = { value: new THREE.Vector3(0.5, 0.5, 0.22) }),
+          uWire: (this._wire = { value: 0 }),
           uCell: { value: new THREE.Vector2(2 / mx, 2 / m) },
           tPos: { value: this._gRT.textures[0] },
           uMVP: this._gU.uMVP,
@@ -1777,7 +1778,7 @@ export class GeoWater extends THREE.Group {
   /** 網目(計算の格子から作る三角形)の表示。'none' | 'split'(カーソルの左が網目) | 'lens'(カーソルの周りの丸窓) | 'all' */
   setMesh(mode) {
     this.opts.mesh = MESHES.includes(mode) ? mode : 'none';
-    this._mesh.value.w = MESHES.indexOf(this.opts.mesh);
+    this._wire.value = MESHES.indexOf(this.opts.mesh);
     return this;
   }
   /** 網目との境目の位置。画面の左下が (0,0)、右上が (1,1) */

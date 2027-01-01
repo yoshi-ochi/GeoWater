@@ -401,6 +401,9 @@ const HELP = {
       : `fn inv_mat3(m: mat3x3f) -> mat3x3f { let a = cross(m[1], m[2]); let b = cross(m[2], m[0]); let c = cross(m[0], m[1]); return transpose(mat3x3f(a, b, c)) * (1.0 / dot(m[0], a)); }`,
 };
 
+/** 埋め込む定数 */
+const lit = (v, t) => (t === 'float' ? (Number.isInteger(+v) ? (+v).toFixed(1) : String(+v)) : String(Math.trunc(+v)));
+
 class Emit {
   constructor(ast, stage, opt) {
     Object.assign(this, { ast, stage, opt });
@@ -448,6 +451,7 @@ class Emit {
     if (g) {
       this.useGlobal(n, g);
       const s = this.name(n);
+      if (g.q === 'uniform' && this.opt.fix && n in this.opt.fix) return { t: g.t, s: lit(this.opt.fix[n], g.t), g };
       return { t: this.tstr(g), s: g.q === 'uniform' && !isSampler(g.t) ? 'u_.' + s : s, g };
     }
     const B = {
@@ -901,6 +905,7 @@ const ALIGN = {
 
 /**
  * 頂点とフラグメントの GLSL を、1つの束縛の組で使える WGSL にする
+ * opt.fix = 定数として埋め込む uniform の値
  * opt.points = 点を四角形として描く, opt.screen = 画面へ直接描く(上下が逆), opt.noDepth = gl_FragDepth を捨てる
  */
 export function translate(vs, fs, opt = {}) {
@@ -918,7 +923,7 @@ export function translate(vs, fs, opt = {}) {
     for (const n of e.ast.order)
       if (e.used.has(n)) {
         const g = e.ast.globals.get(n);
-        if (g.q !== 'uniform') continue;
+        if (g.q !== 'uniform' || (opt.fix && n in opt.fix)) continue;
         if (isSampler(g.t)) {
           const t = tex.get(n) || tex.set(n, { name: n, dim: g.t === 'sampler3D' ? '3d' : '2d', sampled: false, vis: 0 }).get(n);
           t.sampled ||= e.sampled.has(n);
