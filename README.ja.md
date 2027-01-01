@@ -60,6 +60,8 @@ npm install three https://github.com/yoshi-ochi/GeoWater/releases/download/v1.1.
 
 画面外と非表示のタブでは自動で止まる。重いときは内部解像度を自動で下げる。`high` は性能を測っていない。
 
+速さ(v1.1.0、2027-01-01 に計測): 作者のスマホ(標準は `low`)では 60 fps。内蔵 GPU のノート PC(Iris Xe、1440×900・画素密度2、`medium`、電源接続)では、砂浜・中波・斜め上が 35〜39 fps、砂浜・荒波・波打ち際が 22〜28 fps、岩礁・荒波・接写が 22〜24 fps。
+
 ### 動きを減らす設定と、描けない端末
 
 - 「動きを減らす」設定の人には、波が砕けた瞬間の1枚を見せる。視点は動かせる。再生ボタンを置くなら `motion="full"` を付ける(今の状態は `el.still`、変化は `geowater-motion` で分かる)。
