@@ -106,6 +106,7 @@ export class GeoWater extends Group {
   /** Advance by dt seconds and prepare the textures for this camera. Call once per frame before rendering */
   update(dt: number, camera?: Camera): void;
   setView(camera: Camera): void;
+  /** With WebGPU this can freeze the page for seconds unless `prepare({ scene })` has finished. On the tag, set the `scene` attribute instead */
   setScene(name: SceneName): this;
   /** Use your own terrain; null returns to the built-in one. Throws on unusable input and keeps the current terrain */
   setTerrain(source: Terrain | null, options?: { detail?: number }): this;

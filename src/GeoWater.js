@@ -297,7 +297,9 @@ export class GeoWater extends THREE.Group {
     }
     if (floats && floats !== 'none') {
       this._initFloats();
-      const F = this._fl;
+      const F = this._fl,
+        vis = F.draws.map((m) => m.visible);
+      for (const m of F.draws) m.visible = true; // 隠れている物は描かれず、用意から漏れる
       a.push(
         r.collect(() => {
           at(F.sim, F.rt[1]);
@@ -310,6 +312,7 @@ export class GeoWater extends THREE.Group {
           r.render(F.col, this._qCam);
         }, all),
       );
+      F.draws.forEach((m, k) => (m.visible = vis[k]));
     }
     if (Object.keys(v).length) a.push(r.variant(v));
     const w = a.filter(Boolean);
