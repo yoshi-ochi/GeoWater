@@ -35,6 +35,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     'breaker',
     'sediment',
     'floats',
+    'weed',
     'foam',
     'settle',
     'plankton',
@@ -232,6 +233,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
       riverColor: this.getAttribute('river-color') || 'clay',
       breaker: this.getAttribute('breaker'),
       floats: this.getAttribute('floats') || 'none',
+      weed: this.getAttribute('weed') !== 'off',
       foam: this.getAttribute('foam') || 'half',
       settle: this.getAttribute('settle') || 'patch',
       seed: n('seed', 1),
@@ -309,12 +311,15 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    {
-      const f = this._fov || 34;
-      this.camera.fov = Math.min(100, w < h ? f * Math.min(2.1, 1 + ((h / w - 1) * 0.95 * 34) / f) : f);
-    }
+    this._lens();
+  }
+  // 縦長の画面では、横が切れないように視野を広げる
+  _lens() {
+    const f = this._fov || 34,
+      k = 1 / this.camera.aspect;
+    this.camera.fov = Math.min(100, k > 1 ? f * Math.min(2.1, 1 + ((k - 1) * 0.95 * 34) / f) : f);
     this.camera.updateProjectionMatrix();
-    this._dirty = true;
+    this._cm = null;
   }
   _tick(t) {
     if (!this.visible || document.hidden) {
@@ -345,6 +350,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
       this.dispatchEvent(new CustomEvent('geowater-stats', { detail: this.stats }));
     }
     this.orbit.update(still ? 1e3 : dt); // 止めて見せるときは、視点も滑らせずに切り替える
+    this._dive(still ? 1e3 : dt);
     const paused = still || this.hasAttribute('paused');
     if (paused) {
       // 停止中は視点が動いたときだけ毎コマ描き、それ以外は設定変更を拾う程度に間引く
@@ -358,6 +364,19 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     this.water.update(paused ? 0 : dt * this.speed, this.camera);
     this.renderer.render(this.scene3, this.camera);
     this._reveal();
+  }
+  // 自分で動かした視点が水に潜ったら、水中めがねのように視野を広げる。出たら戻す
+  _dive(dt) {
+    const p = this.camera.position,
+      base = this._base || 34;
+    if (!this.orbit.moved) return;
+    const in_ = Math.max(Math.abs(p.x), Math.abs(p.z)) < 1 && p.y < (this._under ? 0.05 : 0.0);
+    this._under = in_;
+    const goal = in_ ? Math.max(58, base) : base > 50 ? 34 : base,
+      f = this._fov || 34;
+    if (Math.abs(goal - f) < 0.05) return;
+    this._fov = f + (goal - f) * (1 - Math.exp(-dt * 4));
+    this._lens();
   }
   // 遅いコマが続いたら内部解像度を下げ、必要な分だけ戻す。画面側の上限が 60fps より低い環境(省電力時など)もあるので、
   // 最小まで下げて出た速さをその環境の上限(_cap)として覚え、それを保てる範囲で最も高い解像度に落ち着かせる
@@ -423,14 +442,16 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     this.renderer.render(this.scene3, this.camera);
   }
   setView(v, snap) {
-    let o = typeof v === 'string' ? (this.water.sceneName === 'rock' && ROCK_VIEWS[v]) || VIEWS[v] : v;
+    let o = typeof v === 'string' ? (this.water.sceneName === 'rock' && ROCK_VIEWS[v]) || VIEWS[v] || VIEWS.oblique : v;
     if (v === 'low' && this.water.sceneName === 'sand') {
       const S = this.water.sea,
         up = Math.max(0, S.slope * (1 - S.shore) - 0.138 * 0.9);
       o = { ...o, pol: o.pol - up * 2.2, t: [o.t[0], o.t[1] + up * 0.6, o.t[2]] };
     } // 急な浜では砂に隠れない高さへ
-    if ((this._fov || 34) !== (o.fov || 34)) {
-      this._fov = o.fov || 34;
+    this._base = o.fov || 34;
+    this.orbit.moved = false;
+    if ((this._fov || 34) !== this._base) {
+      this._fov = this._base;
       if (this._ro) this.resize();
     }
     this.orbit.set(o, snap);
@@ -457,6 +478,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     if (k === 'sediment') w.setSediment(b ?? 1);
     if (k === 'breaker') w.setBreaker(b);
     if (k === 'floats') w.setFloats(b);
+    if (k === 'weed') w.setWeed(b !== 'off');
     if (k === 'foam') w.setFoam(b);
     if (k === 'settle') w.setSettle(b);
     if (k === 'plankton') w.setPlankton(b ?? 0);

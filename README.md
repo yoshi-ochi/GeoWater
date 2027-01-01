@@ -29,7 +29,7 @@ Copy `dist/geowater.standalone.js` and the `dist/posters` folder to your site:
 <script type="module" src="./geowater.standalone.js"></script>
 ```
 
-To play with every setting, run `npm run dev` and open http://localhost:5188. The viewer's own controls are in Japanese for now. Drag to rotate, scroll to zoom. Settings also work in the URL: `?scene=rock&level=3&view=close`.
+To play with every setting, run `npm run dev` and open http://localhost:5188. The viewer's own controls are in Japanese for now. Left-drag to rotate, right-drag to move, scroll to zoom. On a phone, one finger rotates and two fingers move and zoom. The arrow keys rotate, Shift + arrow keys move, and + / - zoom. Settings also work in the URL: `?scene=rock&level=3&view=close`.
 
 ## Attributes
 
@@ -53,7 +53,8 @@ To play with every setting, run `npm run dev` and open http://localhost:5188. Th
 | `sediment` | How easily sand is stirred up, 0 to 3. Default 1 |
 | `foam` | Surface foam: `half` (default) / `bubble` / `cream` |
 | `settle` | Foam left behind: `patch` (default) / `net` |
-| `floats` | `none` (default) / `leaf` / `duck` / `both`. Things that drift with the water |
+| `floats` | `none` (default) / `duck` / `wood` / `both`. Ducks and driftwood that drift with the water and get stranded on the beach |
+| `weed` | `off` removes the seaweed from the rocky reef |
 | `mesh` | `none` (default) / `split` / `lens` / `all`. Shows the wireframe, by cursor position for `split` and `lens` |
 | `seed` | Random seed for the terrain |
 | `walls` | `off` hides the cut sides of the block |
@@ -103,7 +104,7 @@ water.update(dt, camera);
 renderer.render(scene, camera);
 ```
 
-GeoWater writes depth, so your objects sort correctly with the water. Everything can be changed while running with `setScene`, `setLevel`, `setBreaker`, `setSun`, `setClarity`, `setViscosity`, `setSediment`, `setPlankton`, `setRiver`, `setFloats`, `setFoam`, `setSettle`, `setWalls`, `setMesh`, `setTerrain` and `reset`. Call `dispose` when you are done. All of them are described in [types/index.d.ts](types/index.d.ts), and working pages are in [examples](examples) (run `npm run build` first).
+GeoWater writes depth, so your objects sort correctly with the water. Everything can be changed while running with `setScene`, `setLevel`, `setBreaker`, `setSun`, `setExposure`, `setClarity`, `setViscosity`, `setSediment`, `setPlankton`, `setRiver`, `setFloats`, `setWeed`, `setFoam`, `setSettle`, `setWalls`, `setMesh`, `setTerrain` and `reset`. Call `dispose` when you are done. All of them are described in [types/index.d.ts](types/index.d.ts), and working pages are in [examples](examples) (run `npm run build` first).
 
 ## React and TypeScript
 
@@ -128,6 +129,7 @@ The first visit is slower because the browser has to compile the shaders. On tha
 - **Foam**: about 100,000 particles carried by the flow, plus a foam layer with real thickness that is ray-marched per pixel. Bubbles under water are carried and rise separately.
 - **Sand**: three grain sizes are picked up, carried and dropped. The bed moves by up to 15 mm and feeds back into the flow.
 - **Wetness**: soaking, saturation and the thin film on the surface are tracked separately, so dark wet sand and shiny wet sand dry at different speeds.
+- **Life on the reef**: beds of Mediterranean mussels grow on the flatter rock around the waterline and are part of the terrain, so water runs around them. Seaweed bends with the flow, streams along the surface and lies on the rock when the water leaves.
 - **Light**: refraction, absorption by colour, caustics and sky reflection. Murky water gets its colour from absorption and scattering, not from paint.
 
 ![Muddy uprush, backwash, the marks left in the sand, and a map of suspended sand (orange), deposition (green) and erosion (purple)](docs/sediment.jpg)

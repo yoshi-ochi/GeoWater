@@ -1,4 +1,5 @@
-// アヒルの形。距離の式を滑らかにつなぎ、格子から面を取り出す(surface nets)。単位は m、+x が前、y = 0 が喫水線
+// 水に浮かぶ物の形。距離の式を滑らかにつなぎ、格子から面を取り出す(surface nets)。単位は m
+// アヒルは +x が前、y = 0 が喫水線。流木は x が長さの向き、y = 0 が芯
 const len = Math.hypot;
 const el = (x, y, z, a, b, c) => {
   const k0 = len(x / a, y / b, z / c),
@@ -9,7 +10,7 @@ const mn = (a, b, k) => {
   const h = Math.max(k - Math.abs(a - b), 0) / k;
   return Math.min(a, b) - h * h * k * 0.25;
 };
-function sdf(x, y, z) {
+function duck(x, y, z) {
   const w = Math.abs(z);
   let d = el(x, y - 0.0085, z, 0.0415, 0.0245, 0.031);
   d = mn(d, el(x + 0.0375, y - 0.0245, z, 0.015, 0.0085, 0.013), 0.022); // 尾
@@ -31,10 +32,32 @@ function sdf(x, y, z) {
     h = Math.max(0.006 - Math.abs(d - f), 0) / 0.006;
   return Math.max(d, f) + h * h * 0.006 * 0.25; // 平らな底
 }
-export function duckMesh(s = 0.0024) {
-  const o = [-0.06, -0.019, -0.042],
-    n = [50, 40, 36],
-    at = (i, j, k) => (k * (n[1] + 1) + j) * (n[0] + 1) + i;
+// 流木: 波に磨かれて丸くなった枝。ゆるく曲がり、折れた小枝の根元が残る
+function wood(x, y, z) {
+  const Y = y - 0.007 * Math.cos(x * 15 + 0.6),
+    Z = z - 0.011 * Math.sin(x * 11 - 0.4),
+    a = Math.atan2(Y, Z),
+    t = (x + WOOD_L) / (2 * WOOD_L);
+  const r =
+    0.0163 -
+    0.0062 * t +
+    0.0011 * Math.sin(x * 47 + 2 * a) +
+    0.0008 * Math.sin(3 * a + x * 23) +
+    0.0024 * Math.exp(-(((x - 0.045) / 0.013) ** 2));
+  const cap = Math.max(Math.abs(x + 0.004 * Math.sin(2 * a) + 0.003 * Math.cos(3 * a)) - WOOD_L * 0.97, 0);
+  let d = len(Y, Z, cap * 1.7) - r;
+  const stub = (px, dy, dz, l, r0) => {
+    const c = Math.min(l, Math.max(0, (x - px) * 0.42 + Y * dy + Z * dz)); // 幹から斜めに出る小枝
+    return len(x - px - c * 0.42, Y - c * dy, Z - c * dz) - r0 * (1 - (0.35 * c) / l);
+  };
+  d = mn(d, stub(0.042, 0.62, 0.66, 0.043, 0.0058), 0.009);
+  return mn(d, stub(-0.07, 0.35, -0.84, 0.024, 0.0049), 0.008);
+}
+export const WOOD_L = 0.17; // 芯の長さの半分[m]
+export const duckMesh = () => nets(duck, [-0.06, -0.019, -0.042], [50, 40, 36], 0.0024);
+export const woodMesh = () => nets(wood, [-0.184, -0.045, -0.054], [123, 30, 35], 0.003);
+function nets(sdf, o, n, s) {
+  const at = (i, j, k) => (k * (n[1] + 1) + j) * (n[0] + 1) + i;
   const v = new Float32Array((n[0] + 1) * (n[1] + 1) * (n[2] + 1));
   for (let k = 0; k <= n[2]; k++)
     for (let j = 0; j <= n[1]; j++)

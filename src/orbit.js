@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-// 小さな自作オービット操作(ドラッグ = 回転, 右ドラッグ/2本指 = 移動, ホイール/ピンチ = 拡大)
+// 小さな自作オービット操作(左ドラッグ/1本指 = 回転, 右ドラッグ/中ドラッグ/2本指 = 画面に沿った移動, ホイール/ピンチ = 拡大)
+const LO = new THREE.Vector3(-1, -0.35, -1),
+  HI = new THREE.Vector3(1, 0.4, 1);
 export class Orbit {
   constructor(camera, el) {
     this.cam = camera;
@@ -20,7 +22,7 @@ export class Orbit {
     on('pointerdown', (e) => {
       el.setPointerCapture(e.pointerId);
       this.p.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button });
-      this.onUser?.();
+      this.used();
     });
     const up = (e) => this.p.delete(e.pointerId);
     on('pointerup', up);
@@ -36,11 +38,8 @@ export class Orbit {
           b = Math.hypot(e.clientX - o.x, e.clientY - o.y);
         if (a > 0) this.d *= a / b;
         this.pan(dx * 0.5, dy * 0.5);
-      } else if (q.b === 2 || e.shiftKey) this.pan(dx, dy);
-      else {
-        this.az -= dx * 0.0052;
-        this.pol -= dy * 0.0046;
-      }
+      } else if (q.b === 2 || q.b === 1 || e.shiftKey) this.pan(dx, dy);
+      else this.turn(dx, dy);
       q.x = e.clientX;
       q.y = e.clientY;
       this.clamp();
@@ -51,17 +50,31 @@ export class Orbit {
         e.preventDefault();
         this.d *= Math.exp(e.deltaY * 0.0011);
         this.clamp();
-        this.onUser?.();
+        this.used();
       },
       { passive: false },
     );
     on('contextmenu', (e) => e.preventDefault());
   }
+  /** つかんだ所がカーソルに付いてくるように、画面の縦横へ動かす(画素) */
   pan(dx, dy) {
-    const s = this.d * 0.0011;
-    const r = new THREE.Vector3(Math.cos(this.az), 0, -Math.sin(this.az)),
-      f = new THREE.Vector3(Math.sin(this.az), 0, Math.cos(this.az));
-    this.t.addScaledVector(r, -dx * s).addScaledVector(f, -dy * s);
+    const s = (2 * this.d * Math.tan((this.cam.fov * Math.PI) / 360)) / (this.el.clientHeight || 600),
+      sp = Math.sin(this.pol),
+      cp = Math.cos(this.pol),
+      sa = Math.sin(this.az),
+      ca = Math.cos(this.az);
+    this.t.x += (-dx * ca - dy * cp * sa) * s;
+    this.t.y += dy * sp * s;
+    this.t.z += (dx * sa - dy * cp * ca) * s;
+  }
+  used() {
+    this.moved = true;
+    this.onUser?.();
+  }
+  /** 回す(画素) */
+  turn(dx, dy) {
+    this.az -= dx * 0.0052;
+    this.pol -= dy * 0.0046;
   }
   clamp() {
     const s = Math.sin(this.pol),
@@ -71,8 +84,8 @@ export class Orbit {
       Math.max(Math.abs(x), Math.abs(z)) < 0.98 ? 2.3 : 1.56, // 箱の中でだけ、水面の下へ回り込める
       Math.max(0.02, this.pol),
     );
-    this.d = Math.min(7, Math.max(0.2, this.d));
-    this.t.clamp(new THREE.Vector3(-1, -0.3, -1), new THREE.Vector3(1, 0.3, 1));
+    this.d = Math.min(7, Math.max(0.12, this.d));
+    this.t.clamp(LO, HI);
   }
   set(v, snap) {
     this.az = v.az;

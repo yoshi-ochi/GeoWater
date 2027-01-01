@@ -13,7 +13,7 @@ npm install
 npm run dev
 ```
 
-http://localhost:5188 を開く。ドラッグで回転、ホイールで拡大。`?scene=rock&level=3&view=close` のように URL でも指定できる。
+http://localhost:5188 を開く。左ドラッグで回転、右ドラッグで移動、ホイールで拡大。スマホは1本指で回転、2本指で移動と拡大。矢印キーで回転、Shift + 矢印キーで移動、+ / - で拡大もできる。`?scene=rock&level=3&view=close` のように URL でも指定できる。
 
 ## サイトに載せる
 
@@ -30,7 +30,8 @@ http://localhost:5188 を開く。ドラッグで回転、ホイールで拡大�
 | `level` | `1` 小波 / `2` 中波 / `3` 荒波 |
 | `breaker` | `spilling` 崩れ波 / `plunging` 巻き波 / `collapsing` 砕け寄せ波 / `surging` 寄せ上がり波、または 0.3〜5 の数値(省略時は波の段階なりの砕け方) |
 | `mesh` | `none`(既定)/ `split` カーソルの左側を網目に / `lens` カーソルの周りの丸窓だけ網目に / `all` 全体。水面を作る三角形の網目を見せる。スクリプトからは `water.setMesh('split')` と `water.meshAt(x, y)`(左下が 0,0) |
-| `floats` | `none`(既定)/ `leaf` 落ち葉 / `duck` アヒル / `both`。水に流される物を浮かべ、波と水の動きを見やすくする |
+| `floats` | `none`(既定)/ `duck` アヒル / `wood` 流木 / `both`。水に流され、浜に打ち上げられる |
+| `weed` | `off` で岩礁の海藻を消す |
 | `view` | `oblique` `shore` `top` `low` `close` `sea` `section` `wall` 断面接写 `under` 水中 `split` 水面ぎわ |
 | `controls` | 付けると視点を操作できる |
 | `quality` | `low` / `medium` / `high`(省略時: スマホは low、PC は medium) |
@@ -93,7 +94,7 @@ scene.add(water);
 water.update(dt, camera); renderer.render(scene, camera);
 ```
 
-`setScene` `setLevel` `setBreaker` `setSun` `setClarity` `setViscosity(海水比)` `setSediment(0〜3)` `setPlankton(濃さ, 種類か色)` `setRiver(濃さ, 種類か色)` `setFloats('none'|'leaf'|'duck'|'both')` `setWalls` `setTerrain` `reset` `dispose`。奥行きも書き込むので、自分の物体と正しく前後する。例は `examples/`(先に `npm run build`)。
+`setScene` `setLevel` `setBreaker` `setSun` `setExposure(明るさ。標準 0.62)` `setClarity` `setViscosity(海水比)` `setSediment(0〜3)` `setPlankton(濃さ, 種類か色)` `setRiver(濃さ, 種類か色)` `setFloats('none'|'duck'|'wood'|'both')` `setWeed(真偽)` `setWalls` `setTerrain` `reset` `dispose`。奥行きも書き込むので、自分の物体と正しく前後する。例は `examples/`(先に `npm run build`)。
 
 ## 仕組み
 
@@ -109,6 +110,8 @@ water.update(dt, camera); renderer.render(scene, camera);
 - 水中: カメラが水面より下に入ると、画素ごとに水面の裏と底を光線で探す。真上寄りは屈折で空と陸が、斜めは全反射で底が映る。途中の水の色、沈み込む気泡の雲、舞う砂、波で揺れる光の筋、浮き上がる気泡の粒を重ねる。レンズの途中に水面が来ると、上と下が同時に見える。
 - 飛沫: 砕ける波先と岩への衝突で飛び出し、重力と空気抵抗で落ちる。水に落ちると波紋と泡になり、岩では跳ね返るかぬらす。
 - 波紋: 水滴の輪と、岩や汀線で跳ね返る細かな波を波動方程式で解く。
+- 岩礁の生き物: ムラサキイガイの集団は、水際の前後の、急でない岩に付く。地形の一部なので、水は貝をよけて流れる。海藻は1枚を9つの節をつないだひもとして GPU で動かし、流れになびき、水面に沿って寝て、水が引くと岩に張り付く(`src/shaders/weed.js`)。
+- 流木: 長さに沿った5点で水と底を受け取り、浮き沈み、傾き、向きの変化を計算する。浅い側だけ砂につかえると、そこを軸に回る(`src/shaders/float.js`)。
 - 砂: 粗・中・細の3粒径(0.35 / 0.20 / 0.08 mm)ごとに、底をこする力と砕波の乱れによる巻き上げ、流れによる移動、粒径と粘度で決まる速さの沈殿を計算する。水中の砂は濁りの雲として、近づくと1粒ずつの点としても見える。波打ち際の速く浅い流れでは底がまるごと流れ出し、水が砂色に濁る。
 - 動く砂の地形: 砂浜の砂れんは固定の模様ではなく、流れで育ち、進み、強い流れでは平らにならされる。薄い引き波は斜めに交わる筋を刻む。巻き上げと沈殿で削れて積もり(1波で数 mm、積み重なって最大 ±15 mm)、その高さは水の流れにも戻る。強く洗われた所には重い黒い粒が残る。岩礁では岩の窪みにたまった砂だけが動く。
 

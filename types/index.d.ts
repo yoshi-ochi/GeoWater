@@ -5,7 +5,7 @@ export type SceneName = 'sand' | 'rock';
 export type Level = 1 | 2 | 3;
 export type Quality = 'low' | 'medium' | 'high';
 export type BreakerName = 'spilling' | 'plunging' | 'collapsing' | 'surging';
-export type Floats = 'none' | 'leaf' | 'duck' | 'both';
+export type Floats = 'none' | 'duck' | 'wood' | 'both';
 export type Foam = 'half' | 'bubble' | 'cream';
 export type Settle = 'patch' | 'net';
 export type MeshMode = 'none' | 'split' | 'lens' | 'all';
@@ -69,7 +69,10 @@ export interface GeoWaterOptions {
   /** Degrees */
   sunAzimuth?: number;
   sunElevation?: number;
+  /** Ducks and driftwood that drift with the water */
   floats?: Floats;
+  /** Seaweed on the rocky reef. Default true */
+  weed?: boolean;
   foam?: Foam;
   settle?: Settle;
   /** 0..1 */
@@ -116,6 +119,9 @@ export class GeoWater extends Group {
   setPlankton(amount: number | null, color?: PlanktonName | Hex): this;
   setRiver(amount: number | null, color?: RiverName | Hex): this;
   setFloats(kind: Floats): this;
+  setWeed(on: boolean): this;
+  /** Overall brightness, 0.1..2. Default 0.62 */
+  setExposure(value: number): this;
   setFoam(kind: Foam): this;
   setSettle(kind: Settle): this;
   setWalls(on: boolean): this;
@@ -193,6 +199,8 @@ export interface GeoWaterAttributes {
   'terrain-detail'?: number | `${number}`;
   mesh?: MeshMode;
   floats?: Floats;
+  /** `off` removes the seaweed from the rocky reef */
+  weed?: 'off';
   foam?: Foam;
   settle?: Settle;
   clarity?: number | `${number}`;

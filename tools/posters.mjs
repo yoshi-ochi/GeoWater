@@ -13,7 +13,7 @@ try {
   await p.setViewport({ width: W, height: H });
   for (const scene of [process.argv[2] || 'sand']) {
     await p.goto(`http://localhost:5188/shot.html?scene=${scene}&level=1&quality=medium`, { waitUntil: 'domcontentloaded' });
-    await p.waitForFunction('window.ready');
+    await p.waitForFunction('window.ready', { timeout: 80000 });
     for (const level of [1, 2, 3]) {
       const url = await p.evaluate(
         (level, t) => {

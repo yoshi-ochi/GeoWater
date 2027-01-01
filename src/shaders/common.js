@@ -302,3 +302,32 @@ float popCell(vec2 p, float u, float life, out vec4 c) {
   return a;
 }
 `;
+
+// ムラサキイガイ。貝1つずつの形(25mm のマスに2層)。地形へ焼くときと、近くで色を塗るときに同じ式を使う
+// 戻り値 = 岩肌からの高さ[m](負なら外)。loc = (長さ方向 -1 = 殻頂, 幅方向), g = 高さの傾き, id = 貝ごとの乱数
+export const MUSSEL_FN = /* glsl */ `
+#define MUS_N 80.0
+vec3 musselId(ivec2 c, int k, int seed) { return hash3(wrapCell(c, ivec2(0, int(MUS_N))), seed + 200 + k); }
+vec2 musselAt(ivec2 c, int k, int seed) {
+  vec3 j = hash3(wrapCell(c, ivec2(0, int(MUS_N))), seed + 210 + k);
+  return (vec2(c) + 0.5 + 0.5 * float(k) + (j.xy - 0.5) * 0.56) * 2.0 / MUS_N - vec2(2.0, 1.0);
+}
+float mussel(vec2 p, vec2 at, vec3 id, int seed, out vec2 loc, out vec2 g) {
+  vec2 d = p - at;
+  // となり合う貝は、おおよそ同じ向きにそろう
+  float a = 5.0 * gnoise((at + vec2(2.0, 1.0)) * 3.0, ivec2(0, 6), seed + 220) + (id.x - 0.5) * 1.9, L =
+      mix(0.0125, 0.0215, id.y), ca = cos(a), sa = sin(a);
+  vec2 q = vec2(ca * d.x + sa * d.y, -sa * d.x + ca * d.y) / L;
+  float w = mix(0.24, 0.50, smoothstep(-1.0, 0.25, q.x));
+  loc = vec2(q.x, q.y / w);
+  float e = dot(loc, loc);
+  g = vec2(0.0);
+  if (e >= 1.0) return -1.0;
+  // 太い側を上へ向けて立つ
+  float H = L * mix(0.50, 0.72, id.z), dome = pow(1.0 - e, 0.42), tilt = 0.62 + 0.38 * q.x;
+  vec2 dq = vec2(0.38 * dome - tilt * 0.84 * dome / max(1.0 - e, 0.05) * loc.x, -tilt * 0.84 * dome / max(1.0 - e, 0.05) *
+      loc.y / w) * H / L;
+  g = vec2(ca * dq.x - sa * dq.y, sa * dq.x + ca * dq.y);
+  return 0.002 + 0.006 * id.z + H * dome * tilt;
+}
+`;

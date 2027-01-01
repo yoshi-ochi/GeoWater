@@ -1,4 +1,4 @@
-import { COMMON, NOISE } from './common.js';
+import { COMMON, NOISE, MUSSEL_FN } from './common.js';
 
 // ---- 地形の高さ(起動時に 1 回だけ GPU で焼く) ----
 const HEAD =
@@ -80,7 +80,17 @@ void main() { outColor = sandHeight(toWorld(vUv)); }
 
 export const ROCK_HEIGHT_FS =
   HEAD +
+  MUSSEL_FN +
   /* glsl */ `
+// ムラサキイガイの集団: 平均水面の前後に、まとまって付く。at の貝が付いているか
+bool musselOn(vec2 at, vec3 id) {
+  #define HA(dx, dz) textureLod(tHeight, toUV(at + vec2(dx, dz)), 0.0).x
+  float h = HA(0.0, 0.0), zone = smoothstep(-0.070, -0.030, h) * smoothstep(0.100, 0.060, h);
+  // 急な面では真上からの形が縦に伸びるので、平らな所にだけ付ける
+  zone *= smoothstep(1.05, 0.60, length(vec2(HA(0.011, 0.0) - HA(-0.011, 0.0), HA(0.0, 0.011) - HA(0.0, -0.011))) / 0.022);
+  float c = fbm((at + vec2(2.0, 1.0)) * 2.0, ivec2(0, 4), 3, 0.5, uSeed + 230);
+  return at.x < 0.97 && zone * smoothstep(-0.02, 0.20, c) * uDetail > 0.15 + 0.7 * fract(id.x * 7.31);
+}
 vec4 rockHeight(vec2 p) {
   vec2 w = 0.055 * vec2(fbm(S(p, 5.0), P(5.0), 3, 0.5, uSeed + 1), fbm(S(p, 5.0), P(5.0), 3, 0.5, uSeed + 2));
   vec2 q = p + w;
@@ -159,6 +169,20 @@ vec4 rockHeight(vec2 p) {
   }
   // 緑藻・褐藻の付き方
   float algae = smoothstep(0.03, -0.05, h) * smoothstep(-0.25, 0.55, fbm(S(p, 7.0), P(7.0), 5, 0.6, uSeed + 28) + 0.25);
+  // 貝の重なり。いちばん高い貝の番号を残し、色を塗るときに同じ貝を選べるようにする
+  float mz = -1.0, mid = 0.0;
+  ivec2 mc = ivec2(floor(S(p, MUS_N)));
+  for (int k = 0; k < 2 + uZero; k++) for (int i = 0; i < 9 + uZero; i++) {
+    ivec2 c = mc + ivec2(i % 3, i / 3) - 1 - (k == 1 ? ivec2(fract(S(p, MUS_N).x) < 0.5, fract(S(p, MUS_N).y) < 0.5) : ivec2(0));
+    vec3 id = musselId(c, k, uSeed);
+    vec2 at = musselAt(c, k, uSeed), lo, gr;
+    float z = mussel(p, at, id, uSeed, lo, gr);
+    if (z > mz && musselOn(at, id)) {
+      mz = z;
+      mid = id.x;
+    }
+  }
+  if (mz > 0.0) return vec4(mix(h, texelFetch(tHeight, ivec2(gl_FragCoord.xy), 0).x, 0.5) + mz, 0.0, 0.0, 2.0 + 0.9 * mid);
   return vec4(h, mask, algae * (1.0 - bcov), bed);
 }
 void main() { outColor = rockHeight(toWorld(vUv)); }
@@ -229,7 +253,7 @@ void main() {
   float gz = (H(0,1)-H(0,-1))*2.0 + H(1,1)-H(1,-1) + H(-1,1)-H(-1,-1);
   vec4 h = texelFetch(tHeight, c, 0);
   outN = vec4(gx / (8.0*d.x), gz / (8.0*d.y), h.x, 1.0);
-  outM = vec4(h.y * 0.5, h.z, h.w, 1.0);
+  outM = vec4(h.y * 0.5, h.z, h.w > 1.5 ? (h.w - 2.0) / 0.9 : h.w, step(1.5, h.w)); // w = 貝
 }`;
 
 // 太陽の影と環境遮蔽(太陽が動いた時だけ焼き直す)

@@ -16,7 +16,8 @@ import * as LS from './shaders/lace.js';
 import * as AS from './shaders/air.js';
 import * as PL from './shaders/plume.js';
 import * as FS from './shaders/float.js';
-import { duckMesh } from './duck.js';
+import * as WD from './shaders/weed.js';
+import { duckMesh, woodMesh } from './duck.js';
 import { foamNoise } from './foam-noise.js';
 import { buildTerrain } from './terrain.js';
 
@@ -115,6 +116,7 @@ export class GeoWater extends THREE.Group {
       maxPixels: 1.0e6,
       cloud: 0.45,
       floats: 'none',
+      weed: true,
       foam: 'half',
       settle: 'patch',
       terrain: null,
@@ -178,6 +180,7 @@ export class GeoWater extends THREE.Group {
     this._terrain = this._readTerrain(this.opts.terrain);
     this.setScene(this.opts.scene);
     this.setFloats(this.opts.floats);
+    this.setWeed(this.opts.weed);
     this.started = true;
   }
   async _warm(scene) {
@@ -210,6 +213,11 @@ export class GeoWater extends THREE.Group {
       for (const m of F.draws) add(off, m.material, m.geometry);
       add(off, F.imp.material, F.imp.geometry);
     }
+    if (this.opts.weed && scene) {
+      this._initWeed();
+      add(off, this._wd.sim);
+      for (const m of this._wd.draws) add(off, m.material, m.geometry);
+    }
     const t = r.getRenderTarget();
     r.setRenderTarget(this.R.surf);
     const a = r.compileAsync(off, this._qCam);
@@ -224,6 +232,13 @@ export class GeoWater extends THREE.Group {
     for (const k of ['underPos', 'underVol', 'under']) s.add(new THREE.Mesh(this._quad.geometry, this.P[k]));
     s.add(new THREE.Mesh(this._pts, this._bubMat));
     s.add(new THREE.Mesh(this._aPts, this._airSub));
+    if (this.opts.weed && !this._wd) {
+      this._initWeed();
+      s.add(
+        new THREE.Mesh(this._quad.geometry, this._wd.sim),
+        ...this._wd.draws.map((d) => new THREE.Mesh(d.geometry, d.material)),
+      );
+    }
     const r = this.renderer,
       t = r.getRenderTarget();
     r.setRenderTarget(this.R.surf);
@@ -1101,6 +1116,7 @@ export class GeoWater extends THREE.Group {
       {
         const c = this.shared.uCam.value;
         this._sub = Math.max(Math.abs(c.x), Math.abs(c.z)) < 1 && c.y < 0.4 && c.y > this.shared.uBase.value;
+        if (this._weedOn) r.render(this._wd.pos, this._qCam);
         if (this._flOn) r.render(this._fl.pos, this._qCam);
         if (this._sub) {
           this._gU.uInvMVP.value.copy(this._gU.uMVP.value).invert();
@@ -1125,11 +1141,12 @@ export class GeoWater extends THREE.Group {
         this._run('underVol', this._uRT, {});
         this._run('under', this._sRT, {});
       }
-      if (this._flOn) {
+      if (this._flOn || this._weedOn) {
         r.setRenderTarget(this._sRT);
         r.clear(false, true, false);
-        r.render(this._fl.sh, this._qCam);
-        r.render(this._fl.col, this._qCam);
+        if (this._flOn) r.render(this._fl.sh, this._qCam);
+        if (this._weedOn) r.render(this._wd.col, this._qCam);
+        if (this._flOn) r.render(this._fl.col, this._qCam);
       }
       r.setRenderTarget(this._vRT);
       r.setClearColor(0x000000, 0);
@@ -1155,17 +1172,17 @@ export class GeoWater extends THREE.Group {
       j = ((Math.floor(((z + 1) / 2) * R.height) % R.height) + R.height) % R.height;
     return this._gh[(j * R.width + i) * 4 + 3];
   }
-  /** 水に浮かぶ物。'none' | 'leaf'(落ち葉) | 'duck'(アヒル) | 'both'。呼ぶたびに最初の位置へ置き直す */
+  /** 水に浮かぶ物。'none' | 'duck'(アヒル) | 'wood'(流木) | 'both'。呼ぶたびに最初の位置へ置き直す */
   setFloats(kind) {
-    const k = ['leaf', 'duck', 'both'].includes(kind) ? kind : 'none';
+    const k = ['duck', 'wood', 'both'].includes(kind) ? kind : 'none';
     this.opts.floats = k;
     const on = k !== 'none';
     if (on) {
       this._initFloats();
       const F = this._fl;
-      F.show.set(k !== 'leaf' ? 1 : 0, k !== 'duck' ? 1 : 0);
+      F.show.set(k !== 'wood' ? 1 : 0, k !== 'duck' ? 1 : 0);
       F.init = true;
-      for (const m of F.draws) m.visible = m.userData.leaf ? k !== 'duck' : k !== 'leaf';
+      for (const m of F.draws) m.visible = m.userData.wood ? k !== 'duck' : k !== 'wood';
     }
     this._flOn = on;
     return this;
@@ -1211,40 +1228,38 @@ export class GeoWater extends THREE.Group {
       D.push(q);
       return q;
     };
-    const d = duckMesh(),
-      dg = new THREE.BufferGeometry();
-    dg.setAttribute('position', new THREE.BufferAttribute(d.position, 3));
-    dg.setAttribute('normal', new THREE.BufferAttribute(d.normal, 3));
-    dg.setIndex(new THREE.BufferAttribute(d.index, 1));
-    const lg = new THREE.PlaneGeometry(2, 2, 12, 12).rotateX(-Math.PI / 2);
-    lg.deleteAttribute('normal');
-    lg.deleteAttribute('uv');
+    const body = (d) => {
+      const q = new THREE.BufferGeometry();
+      q.setAttribute('position', new THREE.BufferAttribute(d.position, 3));
+      q.setAttribute('normal', new THREE.BufferAttribute(d.normal, 3));
+      q.setIndex(new THREE.BufferAttribute(d.index, 1));
+      return q;
+    };
     const bg = new THREE.BoxGeometry(1, 1, 1);
     bg.deleteAttribute('normal');
     bg.deleteAttribute('uv');
     const draws = [],
-      scene = (leaf, geo, mat) => {
+      scene = (wood, geo, mat) => {
         const m = new THREE.Mesh(geo, mat);
         m.frustumCulled = false;
-        m.userData.leaf = leaf;
+        m.userData.wood = wood;
         draws.push(m);
         return m;
       };
     const pos = new THREE.Scene(),
       sh = new THREE.Scene(),
       col = new THREE.Scene();
-    for (const leaf of [0, 1]) {
-      const u = { uLeaf: { value: leaf } },
-        n = leaf ? FS.LEAVES : FS.DUCKS,
-        geo = inst(leaf ? lg : dg, n),
-        vs = leaf ? FS.LEAF_VS : FS.DUCK_VS,
-        side = leaf ? THREE.DoubleSide : THREE.FrontSide;
-      pos.add(scene(leaf, geo, mk('gwFloatPos' + leaf, vs, FS.FLOAT_POS_FS, u, { side })));
+    for (const wood of [0, 1]) {
+      const u = { uWood: { value: wood } },
+        n = wood ? FS.WOODS : FS.DUCKS,
+        geo = inst(body(wood ? woodMesh() : duckMesh()), n),
+        vs = wood ? FS.WOOD_VS : FS.DUCK_VS;
+      pos.add(scene(wood, geo, mk('gwFloatPos' + wood, vs, FS.FLOAT_POS_FS, u, {})));
       sh.add(
         scene(
-          leaf,
+          wood,
           inst(bg, n),
-          mk('gwFloatShadow' + leaf, FS.SHADOW_VS, FS.SHADOW_FS, u, {
+          mk('gwFloatShadow' + wood, FS.SHADOW_VS, FS.SHADOW_FS, u, {
             ...over,
             side: THREE.BackSide,
             depthTest: false,
@@ -1252,10 +1267,10 @@ export class GeoWater extends THREE.Group {
           }),
         ),
       );
-      col.add(scene(leaf, geo, mk('gwFloat' + leaf, vs, FS.FLOAT_FS, u, { ...over, side })));
+      col.add(scene(wood, geo, mk('gwFloat' + wood, vs, FS.FLOAT_FS, u, over)));
     }
     const ig = new THREE.BufferGeometry();
-    ig.setAttribute('position', new THREE.BufferAttribute(new Uint8Array(FS.FLOATS), 1));
+    ig.setAttribute('position', new THREE.BufferAttribute(new Uint8Array(FS.DUCKS + FS.WOODS * 3), 1));
     ig.boundingSphere = this._pts.boundingSphere;
     D.push(ig);
     const imp = new THREE.Points(
@@ -1306,6 +1321,82 @@ export class GeoWater extends THREE.Group {
     F.pose.tC.value = b[2];
     r.setRenderTarget(R.impact);
     r.render(F.is, this._qCam);
+  }
+  /** 岩礁の海藻。水に揺れ、潮が引くと岩に張り付く。砂浜には出ない */
+  setWeed(on) {
+    this.opts.weed = !!on;
+    if (this.opts.weed && this.sceneName === 'rock') this._initWeed();
+    return this;
+  }
+  get _weedOn() {
+    return this.opts.weed && this.sceneName === 'rock' && !!this._wd;
+  }
+  _initWeed() {
+    if (this._wd) return;
+    const n = Math.round(WD.BLADES * Math.min(1, this.q.mesh / 320)),
+      rt = [0, 1].map(() => this._rt(WD.NODES, n, { type: THREE.FloatType, count: 2, filter: THREE.NearestFilter })),
+      u = { tWP: { value: null }, tWV: { value: null } };
+    const mk = (name, vs, fs, uni, o) => {
+      const m = new THREE.RawShaderMaterial({
+        name,
+        glslVersion: THREE.GLSL3,
+        vertexShader: vs,
+        fragmentShader: fs,
+        uniforms: { ...this.shared, ...u, ...uni },
+        ...o,
+      });
+      this._disposables.push(m);
+      return m;
+    };
+    const sim = mk(
+      'gwWeedSim',
+      FULLSCREEN_VS,
+      WD.WEED_SIM_FS,
+      { tState: { value: null }, uDt: { value: 0 }, uInit: { value: 1 } },
+      { depthTest: false, depthWrite: false },
+    );
+    const pg = new THREE.PlaneGeometry(2, 1, 2, 12),
+      geo = new THREE.InstancedBufferGeometry();
+    geo.index = pg.index;
+    geo.setAttribute('position', pg.attributes.position);
+    geo.instanceCount = n;
+    this._disposables.push(geo);
+    const draw = { uMVP: this._gU.uMVP, tGPos: { value: this._gRT.textures[0] } },
+      mesh = (mat) => {
+        const m = new THREE.Mesh(geo, mat),
+          s = new THREE.Scene();
+        m.frustumCulled = false;
+        s.add(m);
+        return [m, s];
+      };
+    const [a, pos] = mesh(mk('gwWeedPos', WD.WEED_VS, WD.WEED_POS_FS, draw, { side: THREE.DoubleSide })),
+      [b, col] = mesh(
+        mk('gwWeed', WD.WEED_VS, WD.WEED_FS, draw, {
+          side: THREE.DoubleSide,
+          transparent: true,
+          blending: THREE.CustomBlending,
+          blendSrc: THREE.OneFactor,
+          blendDst: THREE.OneMinusSrcAlphaFactor,
+          premultipliedAlpha: true,
+        }),
+      );
+    this._wd = { rt, u, sim, pos, col, draws: [a, b], init: true };
+  }
+  _stepWeed(dt) {
+    const W = this._wd,
+      U = W.sim.uniforms;
+    W.u.tWP.value = W.rt[0].textures[0];
+    W.u.tWV.value = W.rt[0].textures[1];
+    U.tState.value = this.R.state[0].texture;
+    U.uDt.value = dt;
+    U.uInit.value = W.init ? 1 : 0;
+    W.init = false;
+    this._quad.material = W.sim;
+    this.renderer.setRenderTarget(W.rt[1]);
+    this.renderer.render(this._qScene, this._qCam);
+    W.rt.reverse();
+    W.u.tWP.value = W.rt[0].textures[0];
+    W.u.tWV.value = W.rt[0].textures[1];
   }
   setWalls(on) {
     this.opts.walls = !!on;
@@ -1407,6 +1498,7 @@ export class GeoWater extends THREE.Group {
     this._sea();
     const s = SCENES[this.sceneName];
     this.opts.scene = this.sceneName;
+    if (this.started && s && this.opts.weed) this._initWeed();
     this.shared.uScene.value = s;
     this.phys = PHYS[s];
     const T = this._terrain;
@@ -1565,6 +1657,12 @@ export class GeoWater extends THREE.Group {
     this.shared.uNet.value = nets(this.opts.settle);
     return this;
   }
+  /** 画面全体の明るさ。標準は 0.62 */
+  setExposure(v) {
+    this.opts.exposure = Math.min(2, Math.max(0.1, +v || 0.62));
+    this.shared.uExposure.value = this.opts.exposure;
+    return this;
+  }
   setClarity(c) {
     this.opts.clarity = c;
     this._applyClarity();
@@ -1674,6 +1772,7 @@ export class GeoWater extends THREE.Group {
     this._nextWave = 0.9;
     this._spawn = [];
     if (this._fl) this._fl.init = true;
+    if (this._wd) this._wd.init = true;
     if (water) {
       this.setScene(this.sceneName);
       return this;
@@ -1979,6 +2078,7 @@ export class GeoWater extends THREE.Group {
       R.white.reverse();
       this._points(this._impMat, R.impact, true);
       if (this._flOn) this._stepFloats(dt);
+      if (this._weedOn) this._stepWeed(dt);
       for (let i = 0; i < 2; i++) {
         this._run('wavelet', R.rip[1], {
           tRip: R.rip[0].texture,

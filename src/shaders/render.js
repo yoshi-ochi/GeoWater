@@ -1,5 +1,5 @@
 import { WATER_FN } from '../turbidity.js';
-import { COMMON, NOISE, AIR_FN, BEADS_FN, PLUME_FN, POP_FN } from './common.js';
+import { COMMON, NOISE, AIR_FN, BEADS_FN, MUSSEL_FN, PLUME_FN, POP_FN } from './common.js';
 import { BREAKER_FN, BREAKER_SURF } from './breaker.js';
 import { KIND, PT } from './white.js';
 
@@ -76,6 +76,7 @@ uniform int uZero2;
 ` +
   WATER_FN +
   SKY_FN +
+  MUSSEL_FN +
   /* glsl */ `
 // 画面 1 画素が地面で占める幅[m]。mip はここから明示的に選ぶ(分岐を本当に省略させるため)
 float gPx = 0.001;
@@ -148,6 +149,58 @@ vec4 barnacle(vec2 p, out float tone) {
   }
   return o;
 }
+// 貝の色と向きを、画素の細かさで塗る。地図の周り4マスに番号のある貝だけを候補にする
+// 戻り値 = (覆う割合, 照りの強さ)。col と slope を書き換える
+vec2 mussels(vec2 p, vec2 uv, float tex, inout vec3 col, inout vec2 slope) {
+  ivec2 M = textureSize(tBedM, 0);
+  vec2 q = vec2(uv.x, fract(uv.y)) * vec2(M) - 0.5, fq = fract(q);
+  ivec2 i0 = ivec2(floor(q));
+  vec4 on, nm;
+  for (int i = 0; i < 4; i++) {
+    ivec2 c = i0 + ivec2(i & 1, i >> 1);
+    vec4 t = texelFetch(tBedM, ivec2(clamp(c.x, 0, M.x - 1), (c.y + M.y) % M.y), 0);
+    on[i] = t.w;
+    nm[i] = t.z;
+  }
+  float cv = mix(mix(on.x, on.y, fq.x), mix(on.z, on.w, fq.x), fq.y);
+  if (cv < 0.02) return vec2(0.0);
+  vec2 s = (p + vec2(2.0, 1.0)) * MUS_N * 0.5, lb = vec2(0.0), gb = vec2(0.0);
+  ivec2 mc = ivec2(floor(s));
+  float z = -1.0;
+  vec3 ib = vec3(0.5);
+  for (int k = 0; k < 2; k++) for (int i = 0; i < 9 + uZero2; i++) {
+    ivec2 c = mc + ivec2(i % 3, i / 3) - 1 - (k == 1 ? ivec2(fract(s.x) < 0.5, fract(s.y) < 0.5) : ivec2(0));
+    vec3 id = musselId(c, k, uSeedB);
+    vec4 e = abs(nm - id.x) + 1.0 - on;
+    if (min(min(e.x, e.y), min(e.z, e.w)) > 2e-3) continue;
+    vec2 lo, gr;
+    float h = mussel(p, musselAt(c, k, uSeedB), id, uSeedB, lo, gr);
+    if (h > z) {
+      z = h;
+      lb = lo;
+      gb = gr;
+      ib = id;
+    }
+  }
+  if (z < 0.0) { // 貝と貝のすき間: 足糸と砂泥
+    col = mix(col, vec3(0.050, 0.044, 0.036) * (0.6 + 0.8 * tex), smoothstep(0.3, 0.7, cv));
+    return vec2(smoothstep(0.3, 0.7, cv), 0.0);
+  }
+  float e = dot(lb, lb), age = length(vec2(lb.x + 1.05, lb.y * 0.42)), fine = smoothstep(0.0022, 0.0006, gPx);
+  float ring = 0.5 + 0.5 * sin(age * (26.0 + 16.0 * ib.y) + 3.0 * ib.z), young = step(0.86, fract(ib.x * 13.7));
+  vec3 sh = mix(vec3(0.044, 0.050, 0.070), vec3(0.092, 0.097, 0.124), ib.z * ib.z);
+  sh = mix(sh, vec3(0.165, 0.102, 0.052), 0.75 * young); // 若い貝は茶色い
+  sh *= 1.0 + fine * 0.26 * (ring - 0.5) + 0.35 * (tex - 0.5);
+  // 殻頂は擦れて下の層が出る
+  sh = mix(sh, vec3(0.330, 0.300, 0.330), 0.80 * smoothstep(0.62, 0.22, age + 0.22 * (tex - 0.5)) * step(0.35, ib.y));
+  sh = mix(sh, vec3(0.175, 0.165, 0.150), 0.55 * smoothstep(0.66, 0.86, tex) * step(0.55, fract(ib.y * 9.1))); // 付いたよごれ
+  float slit = smoothstep(0.10, 0.03, abs(lb.y + 0.10 * sin(lb.x * 3.0))) * smoothstep(0.15, 0.55, lb.x) * fine;
+  sh = mix(sh, vec3(0.012, 0.012, 0.014), 0.7 * slit); // 2枚の殻の合わせ目
+  sh *= mix(0.30, 1.0, smoothstep(0.003, 0.013, z)) * mix(1.0, 0.55, smoothstep(0.72, 1.0, e));
+  col = sh;
+  slope += clamp(gb, -2.2, 2.2) + fine * 0.10 * cos(age * 38.0) * normalize(gb + 1e-4);
+  return vec2(1.0, smoothstep(0.004, 0.012, z));
+}
 Mat groundMat(vec2 p, vec2 uv, float wet, float lod) {
   Mat m;
   float lb = lodM(1024.0);
@@ -208,7 +261,7 @@ Mat groundMat(vec2 p, vec2 uv, float wet, float lod) {
     a *= mix(vec3(1.0), vec3(0.415, 0.392, 0.365), w);
     m.albedo = a;
   } else {
-    float n = d2.z, bed = bm.z;
+    float n = d2.z, bed = bm.w > 0.01 ? 0.3 : bm.z;
     vec3 a = mix(vec3(0.215, 0.195, 0.168), vec3(0.335, 0.300, 0.248), smoothstep(0.15, 0.9, d.z * 0.6 + n * 0.4));
     a = mix(a, vec3(0.225, 0.215, 0.205) * (0.7 + 0.6 * d.z), step(0.52, bed) * 0.75); // 泥質の層
     a = mix(a, vec3(0.37, 0.265, 0.165), smoothstep(0.55, 0.85, n) * 0.42); // 酸化鉄のしみ
@@ -237,8 +290,20 @@ Mat groundMat(vec2 p, vec2 uv, float wet, float lod) {
       a = id > 1.46 ? vec3(0.115, 0.10, 0.088) : mix(vec3(0.44, 0.415, 0.36), vec3(0.545, 0.515, 0.455), d.z);
       slope = bn.xy * 0.8;
     }
+    if (bm.w > 0.01) {
+      vec3 mc = a;
+      vec2 ms = textureLod(tBedN, uv, max(lb, 4.5)).xy;
+      vec2 mk = lb < 1.6 ? mussels(p, uv, d.z, mc, ms) : vec2(bm.w, 0.5);
+      if (lb >= 1.6) {
+        mc = vec3(0.074, 0.080, 0.110) * (0.55 + 0.9 * d.z);
+        ms = bn.xy;
+      }
+      a = mix(a, mc, mk.x);
+      slope = mix(slope, ms, mk.x);
+      m.rough = mix(m.rough, 0.42, mk.y);
+    }
     // 窪みにたまった砂
-    float sv = smoothstep(0.35, 1.7, sN.z + (d.z - 0.5) * 1.6 + (d2.w - 0.5) * 1.2);
+    float sv = smoothstep(0.35, 1.7, sN.z + (d.z - 0.5) * 1.6 + (d2.w - 0.5) * 1.2) * (1.0 - bm.w);
     if (sv > 0.0) {
       vec4 e = DET(p * 4.0 + 0.37, 4.0);
       vec3 sa = mix(vec3(0.300, 0.255, 0.195), vec3(0.440, 0.385, 0.300), e.z);
