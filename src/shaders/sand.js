@@ -180,7 +180,7 @@ void main() {
       float T = textureLod(tFoam, uv, 0.0).x, sg = 1.25 * S.w * sqrt(max(1.0 - 0.7 * z, 0.0)), TL =
           clamp(0.4 * h / (S.w + 0.01), 0.03, 0.22);
       vec2 w = u * mix(0.40, 1.08, sqrt(z)) + (0.03 + 0.22 * T) * (e.xy + 0.35 * e.zw);
-      V.xz = mix(V.xz, w, 1.0 - exp(-uDt * 22.0)) + (r.xy - 0.5) * sg * 0.9;
+      V.xz = mix(V.xz, w, 1.0 - exp(-uDt * 22.0)) + (r.xy - 0.5) * sg * 0.9 * kickOf(uDt, 22.0);
       V.y += (-fallV(d) - V.y) * min(uDt / TL, 0.5) + sg * sqrt(2.0 * uDt / TL) * (r.z + r2.x + r2.y - 1.5) * 2.0;
       P.xyz += V.xyz * uDt;
       P.w -= uDt * 0.35;
@@ -219,7 +219,7 @@ void main() {
         uv = v;
       }
     }
-    if (r.z < sat(E * 1.1) * 0.16 && E > 0.004) {
+    if (r.z < sat(E * 1.1) * 0.16 * STEPS && E > 0.004) {
       vec2 p = toWorld(uv);
       vec4 q = textureLod(tState, uv, 0.0);
       float us = textureLod(tSed, uv, 0.0).w;

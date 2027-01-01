@@ -388,8 +388,10 @@ void main() {
   float rol = jp.z;
   vec2 uf = mix(u * 1.05, jp.xy, 0.95 * rol);
   float rw = 0.0;
+  Front f0 = getFront(0, wp.y), f1 = getFront(1, wp.y);
   for (int i = 0; i < 2; i++) {
-    Front f = getFront(i, wp.y);
+    Front f = f0;
+    if (i == 1) f = f1;
     if (f.x > 1.2 || f.J < 0.008) continue;
     float q = curlQ(f, wp.x), qe = mix(mix(0.50, 0.74, smoothstep(0.3, 1.0, f.e)), 0.88, smoothstep(1.0, 2.4, f.e)), a = f.w *
         smoothstep(0.05, 0.30, q) * smoothstep(qe + 0.04, qe - 0.10, q) * smoothstep(0.02, 0.30, f.e) * smoothstep(6.0, 3.5, f.e);
@@ -436,7 +438,8 @@ void main() {
   if (uScene == 0) brk *= mix(0.10, 1.0, smoothstep(0.012, 0.042, s.x));
   float cf = 0.0, cj = 0.0, cl = 0.0;
   for (int i = 0; i < 2; i++) {
-    Front f = getFront(i, wp.y);
+    Front f = f0;
+    if (i == 1) f = f1;
     if (f.x > 1.2 || f.J < 0.008) continue;
     float q = curlQ(f, wp.x), nr = smoothstep(-0.15, 0.1, q) * smoothstep(1.2, 0.95, q);
     brk *= mix(1.0, 0.3 * smoothstep(1.0, 1.6, f.e), nr * f.w);
@@ -488,8 +491,8 @@ void main() {
   // 岩では (浮いていられる度合い, 水たまりの度合い)。砂では 描画で使うテクスチャの数を抑えるため、砂の表面の状態を相乗りさせる
   if (s.x < 2e-5) F.xy = vec2(0.0);
   F.zw = uScene == 1 ? vec2(float_, pool) : texture(tSedB, vUv).yz;
-  float var = 0.25 + 1.5 * textureLod(tFoamTex, wp * 0.5 + vec2(0.07, 0.0) * floor(uTime * 0.5), 5.0).w *
-      smoothstep(0.35, 0.6, textureLod(tFoamTex, wp * 0.5 + vec2(0.07, 0.0) * floor(uTime * 0.5), 5.0).w);
+  float var = textureLod(tFoamTex, wp * 0.5 + vec2(0.07, 0.0) * floor(uTime * 0.5), 5.0).w;
+  var = 0.25 + 1.5 * var * smoothstep(0.35, 0.6, var);
   // 泡の層の厚み[m]: 砕波・衝突・遡上の先端で生まれ、表面の流れに運ばれる。流れの集まる先端では押し寄せて盛り上がり、つぶれながら減る
   vec4 fu = texture(tFlowUV, vUv);
   float ph = smoothstep(0.0, 1.0, abs(2.0 * fract(uTime / CYC) - 1.0));

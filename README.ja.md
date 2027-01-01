@@ -60,7 +60,7 @@ npm install three https://github.com/yoshi-ochi/GeoWater/releases/download/v1.1.
 
 画面外と非表示のタブでは自動で止まる。重いときは内部解像度を自動で下げる。`high` は性能を測っていない。
 
-速さ(v1.1.0、2027-01-01 に計測): 作者のスマホ(標準は `low`)では 60 fps。内蔵 GPU のノート PC(Iris Xe、1440×900・画素密度2、`medium`、電源接続)では、砂浜・中波・斜め上が 35〜39 fps、砂浜・荒波・波打ち際が 22〜28 fps、岩礁・荒波・接写が 22〜24 fps。
+速さ(v1.1.0 の後の版、2027-01-02 に3回ずつ計測): 作者のスマホ(標準は `low`)では 60 fps。内蔵 GPU のノート PC(Iris Xe、1440×900・画素密度2、`medium`、電源接続)では、砂浜・中波・斜め上が 40 fps、砂浜・荒波・波打ち際が 30〜32 fps、岩礁・荒波・接写が 24 fps(同じ日に交互に測った v1.1.0 は 34〜38 / 27〜29 / 23 fps)。描画は WebGL 2。水の流れの計算だけを WebGPU に移して比べたところ、この PC では WebGL 2 の 0.67〜0.90 倍の速さだったので、WebGL 2 のままにしている。
 
 ### 動きを減らす設定と、描けない端末
 
@@ -160,6 +160,10 @@ node tools/stayview.mjs sand 2     # 同じことを最終の画面で確かめ�
 node tools/pop.mjs sand 2 4.4      # 泡の模様が急に切り替わっていないか(続く2コマの差)
 node tools/xt.mjs 名前 sand 2 2.7 4.9  # 波と泡の動きのずれ(位置×時間の図 → shots/名前.jpg)
 node tools/perf.mjs rock 3 medium
+node tools/same.mjs sand 2 1,2 oblique,shore 5190 5188   # 2つの版を別々のポートで配信し、同じ絵になるか比べる(N=2 で2コマまとめ)
+node tools/merge.mjs sand 2 8      # 気泡と砂粒を2コマまとめて進めても、泡や砂の量が偏らないか
+node tools/load.mjs                # CPU の命令発行と GPU の終わりまでの時間を分けて測る
+node tools/webgpu.mjs rock 3       # 水の流れの計算を WebGPU に移したときの速さと答えの差
 node tools/cost.mjs sand 2 oblique   # 要素を入れ切りして負荷を比べる
 node tools/passes.mjs sand 2 medium 1000 625 inner shore   # 処理ごとの GPU 時間
 ```
