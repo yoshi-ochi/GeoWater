@@ -1,25 +1,26 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>GeoWater 波打ち際プレビュー</title>
+<title>GeoWater</title>
+<script>if (/^ja/.test(navigator.language)) document.documentElement.lang = 'ja';</script>
 <link rel="icon" href="data:,"><link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<geo-water id="water" controls tabindex="0" aria-label="波打ち際の3D表示。矢印キーで回転、Shift と矢印キーで移動、プラスとマイナスで拡大縮小"></geo-water>
-<p id="loading" role="status">水面を準備しています</p>
+<geo-water id="water" controls tabindex="0" aria-label="3D shoreline. Arrow keys rotate, Shift + arrow keys move, plus and minus zoom"></geo-water>
+<p id="loading" role="img" aria-label="Preparing the water"><svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 18q3.5-10 7 0t7 0 7 0 7 0"/></svg></p>
 <div id="hint" aria-hidden="true"></div>
-<section id="panel" aria-label="設定">
+<section id="panel" aria-label="Settings">
   <div id="panel-body">
-    <div class="row" id="scene" role="group" aria-label="場所"></div>
-    <div class="row" id="level" role="group" aria-label="波の大きさ"></div>
-    <div class="row" id="breaker" role="group" aria-label="波の砕け方"></div>
-    <div class="row" id="land" role="group" aria-label="地形"></div>
+    <div class="row" id="scene" role="group" aria-label="Place"></div>
+    <div class="row" id="level" role="group" aria-label="Wave size"></div>
+    <div class="row" id="breaker" role="group" aria-label="How the waves break"></div>
+    <div class="row" id="land" role="group" aria-label="Terrain"></div>
     <input type="file" id="land-file" accept="image/*" hidden>
     <p id="land-note" role="status"></p>
     <div class="pair">
-      <div class="row" id="things" role="group" aria-label="置く物"></div>
-      <div class="row" id="mesh" role="group" aria-label="網目の表示"></div>
+      <div class="row" id="things" role="group" aria-label="Objects"></div>
+      <div class="row" id="mesh" role="group" aria-label="Wireframe"></div>
     </div>
     <hr>
     <div class="line" id="water-row"></div>

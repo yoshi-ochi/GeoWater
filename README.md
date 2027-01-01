@@ -29,7 +29,7 @@ Copy `dist/geowater.standalone.js` and the `dist/posters` folder to your site:
 <script type="module" src="./geowater.standalone.js"></script>
 ```
 
-To play with every setting, run `npm run dev` and open http://localhost:5188. The viewer's own controls are in Japanese for now. Left-drag to rotate, right-drag to move, scroll to zoom. On a phone, one finger rotates and two fingers move and zoom. The arrow keys rotate, Shift + arrow keys move, and + / - zoom. Settings also work in the URL: `?scene=rock&level=3&view=close`.
+To play with every setting, run `npm run dev` and open http://localhost:5188. The viewer's controls are pictograms; hover one to see its name. Left-drag to rotate, right-drag to move, scroll to zoom. On a phone, one finger rotates and two fingers move and zoom. The arrow keys rotate, Shift + arrow keys move, and + / - zoom. Settings also work in the URL: `?scene=rock&level=3&view=close`.
 
 ## Attributes
 
