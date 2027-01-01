@@ -42,7 +42,9 @@ void main() {
   // 細かい泡は水の乱れと、底近くを沖へ戻る流れ(秒速3.5cm)で沖へも広がる。拡散係数は約0.003 m²/s
   B.yz = mix(B.yz, Bn.yz, min(uDt * 45.0, 0.8) * smoothstep(0.03, 0.10, h));
   B.xy *= clamp(h / max(texture(tState, bw).x, 1e-3), 0.9, 1.10);
-  float in_ = F.y * F.y * smoothstep(0.004, 0.022, h), room = smoothstep(0.0, uScene == 0 ? 0.036 : 0.055, h);
+  // 何歩かまとめて進めると、運ぶときのぼやけが減って濃い所が鋭く残り、入る空気が増える。1歩ずつのときの量にそろえる(tools/stats.mjs)
+  float in_ = F.y * F.y * smoothstep(0.004, 0.022, h) / (1.0 + (uScene == 1 ? 0.18 : 0.045) * (uDt * 60.0 - 1.0)), room =
+      smoothstep(0.0, uScene == 0 ? 0.036 : 0.055, h);
   B.x = B.x * exp(-uDt / (0.30 + 9.0 * min(h, 0.09))) + 9.0 * uDt * in_ * max((uScene == 0 ? 4.6 : 3.4) * room - B.x, 0.0);
   B.y = B.y * exp(-uDt * 0.10 * smoothstep(0.05, 0.15, h) - uDt / (1.6 + (uScene == 0 ? 170.0 : 85.0) * min(h, 0.06) *
       (0.7 + 0.6 * F.x))) + (uScene == 0 ? 4.0 : 2.2) * uDt * in_ *
