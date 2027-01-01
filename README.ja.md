@@ -17,7 +17,7 @@ http://localhost:5188 を開く。左ドラッグで回転、右ドラッグで�
 
 ## サイトに載せる
 
-1ファイル(圧縮時 約 300 KB)を置くだけ。[公開ページ](https://github.com/yoshi-ochi/GeoWater/releases)の `geowater-1.1.0.tgz` を展開し、`package/dist` の `geowater.standalone.js` と `posters` フォルダを使う。自分で作るなら `npm run build` で `dist` にできる。
+1ファイル(圧縮時 約 340 KB)を置くだけ。[公開ページ](https://github.com/yoshi-ochi/GeoWater/releases)の `geowater-1.1.0.tgz` を展開し、`package/dist` の `geowater.standalone.js` と `posters` フォルダを使う。自分で作るなら `npm run build` で `dist` にできる。
 
 npm には未登録。ビルドツールを使うなら、同じファイルを直接入れる。
 
@@ -48,6 +48,8 @@ npm install three https://github.com/yoshi-ochi/GeoWater/releases/download/v1.1.
 | `foam` | 水面の泡の質感。`half` 半々(標準) / `bubble` 粒と穴のある泡(タグ `foam-bubble`) / `cream` なめらかな泡(タグ `foam-cream`) |
 | `settle` | 落ち着いた泡の形。`patch` まだらにちぎれ、砂の上では粒に崩れて消える(標準) / `net` 網目(以前の形。水が引いた所の泡はどちらも地面に留まるので、そこだけタグ `foam-half` の絵と違う) |
 | `sediment` | 砂の巻き上がりの強さ 0〜3(省略時 1、0 で砂なし) |
+| `renderer` | `webgl` で必ず WebGL 2 を使う。省略時は WebGPU、使えなければ WebGL 2 |
+| `tween` | 間のコマを補うか。`auto` 重いときだけ(標準) / `on` いつも / `off` 補わない |
 | `seed` | 地形の乱数 |
 | `walls` | `off` で断面を隠す |
 | `paused` | 停止 |
@@ -58,9 +60,26 @@ npm install three https://github.com/yoshi-ochi/GeoWater/releases/download/v1.1.
 | `poster` | 読み込み中と、描けない端末で見せる画像 |
 | `credit` | `off` で、右下の小さな作者表示を消す。見た目はクラス `geowater-credit` で変えられる |
 
-画面外と非表示のタブでは自動で止まる。重いときは内部解像度を自動で下げる。`high` は性能を測っていない。
+画面外と非表示のタブでは自動で止まる。`high` は性能を測っていない。
 
-速さ(v1.1.0 の後の版、2027-01-02 に3回ずつ計測): 作者のスマホ(標準は `low`)では 60 fps。内蔵 GPU のノート PC(Iris Xe、1440×900・画素密度2、`medium`、電源接続)では、砂浜・中波・斜め上が 40 fps、砂浜・荒波・波打ち際が 30〜32 fps、岩礁・荒波・接写が 24 fps(同じ日に交互に測った v1.1.0 は 34〜38 / 27〜29 / 23 fps)。描画は WebGL 2。水の流れの計算だけを WebGPU に移して比べたところ、この PC では WebGL 2 の 0.67〜0.90 倍の速さだったので、WebGL 2 のままにしている。
+描画は WebGPU。使えない端末や、途中で使えなくなったときは WebGL 2 に切り替わる。シェーダーの元は GLSL の1本で、ブラウザの中で WGSL に訳すので、絵はどちらも同じ。WebGPU では、`scene` などを変えたときに新しいシェーダーが要ることがある。できるまでは今の絵が動き続け、切り替わると `geowater-scene` が発生する。切り替えは属性で行うこと。`el.water.setScene()` を直接呼ぶと待たずに切り替えるので、画面が数秒止まることがある。
+
+重いときは、次の順に自動で軽くする。
+
+1. 間のコマを補う: 計算と描画を毎秒30回(さらに重ければ20回)にし、その仕事を画面の更新に均等に割り振る。画面には、完成した前後2枚を水の速さと今の視点に合わせてずらし、混ぜた絵を出す。**表示が 55 fps でも、2枚に1枚(または3枚に2枚)は計算した絵ではなく補った絵**。本当に計算した枚数は `el.stats.made` で分かる。補わせないなら `tween="off"`。
+2. 内部解像度を下げる(最低 0.55)。
+
+速さ(2027-01-02、3回ずつ。Iris Xe の内蔵 GPU のノート PC、1440×900・画素密度2、`medium`、電源接続、場面の用意ができて25秒後。空ページでも 56 fps なので、これが上限):
+
+| 場面 | 表示(毎秒) | 本当に計算した枚数(毎秒) | 前の版(全コマを計算) |
+|---|---|---|---|
+| 砂浜・中波・斜め上 | 55〜56 | 19〜29 | 27〜31 |
+| 砂浜・荒波・波打ち際 | 52〜56 | 14〜19 | 23〜25 |
+| 岩礁・荒波・接写 | 50〜54 | 18〜19 | 16〜23 |
+
+動きは滑らかになったが、水を計算する回数が増えたわけではない。WebGL 2 でも 52〜56 fps で、この PC では WebGPU とほぼ同じ。ほかの GPU は測っていない。作者のスマホ(標準は `low`)は v1.1.0 で 60 fps だったが、この版では測っていない。
+
+読み込み後の約20秒は、ブラウザとグラフィックドライバーがシェーダーを最適化しているので遅い。
 
 ### 動きを減らす設定と、描けない端末
 
@@ -106,7 +125,7 @@ water.update(dt, camera); renderer.render(scene, camera);
 
 ## 仕組み
 
-- 水: 浅水方程式(256×約288 格子、1コマ17回)。水深、流れ、乾湿の境界、摩擦と粘度を計算する。
+- 水: 浅水方程式(256×約288 格子、1/60 秒を11〜13回に分ける)。水深、流れ、乾湿の境界、摩擦と粘度を計算する。
 - 濁り: プランクトンと河川水の濃さを流れに乗せて運ぶ(沖から入り、岸へ広がる)。色は塗らず、種類ごとの光の吸収と散乱から求める(2流近似)。薄いと底が染まり、濃いと水そのものの色になる。`water.turbidity` で濃さと見通しの目安を読める。
 - 砕波: 波の前面を沿岸方向256列で追跡し、水面の断面を前へ巻き込ませる。断面の形と速さは、事前に解いた2次元の流体計算(`bake/`)を圧縮した表から引く。砕け方はイリバレン数(海底勾配と波の険しさの比)から決め、砂浜では勾配・周期が連動する。岩礁では地形を変えず、周期と砕け方だけが変わる。
 - 圧縮した流体計算: 砕け方の違う5条件を粒子法(APIC/FLIP、約8〜10万粒)で解き、共通の「型」の足し合わせに分解した(特異値分解)。計算結果 527 MB が 106 KB になる。係数を補間するので、計算していない中間の砕け方や時刻も連続値で引ける。
@@ -164,6 +183,12 @@ node tools/same.mjs sand 2 1,2 oblique,shore 5190 5188   # 2つの版を別々�
 node tools/merge.mjs sand 2 8      # 気泡と砂粒を2コマまとめて進めても、泡や砂の量が偏らないか
 node tools/load.mjs                # CPU の命令発行と GPU の終わりまでの時間を分けて測る
 node tools/webgpu.mjs rock 3       # 水の流れの計算を WebGPU に移したときの速さと答えの差
+node tools/change.mjs webgpu        # 設定を次々に変えて、エラーと長いコマを調べる
+node tools/tween.mjs rock 3 4 close   # 補ったコマを書き出す
+node tools/cfl.mjs rock 13         # 水の計算の刻みの余裕を、波と砕け方の全組で調べる
+node tools/stats.mjs sand 3 10     # まとめて計算しても、泡・ぬれ・砂の量が変わらないか
+node tools/playab.mjs rock 3 close "W.setTween(false)" "W.setTween(3)"   # 再生しながら2つの設定の fps を比べる
+node tools/passgpu.mjs rock 3 close   # WebGPU の処理ごとの GPU 時間
 node tools/cost.mjs sand 2 oblique   # 要素を入れ切りして負荷を比べる
 node tools/passes.mjs sand 2 medium 1000 625 inner shore   # 処理ごとの GPU 時間
 ```

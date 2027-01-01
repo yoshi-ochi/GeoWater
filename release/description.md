@@ -17,7 +17,7 @@ GeoWater: ブラウザで動く、2m四方の波打ち際。
 波が砕けて泡が立ち、砂が動き、海藻がなびきます。水の流れは、ページの中でその場で計算しています。
 砂浜と岩礁、水の上と下。HTML のタグ1つで置けます。
 
-Three.js / WebGL2 / MIT
+Three.js / WebGPU + WebGL2 / MIT
 
 ### くわしい説明
 
@@ -35,7 +35,7 @@ GeoWater は、リアルな波打ち際をウェブページに置くための�
 <geo-water scene="rock" level="3" controls></geo-water>
 ```
 
-動作には WebGL2 が必要です。描けない端末では静止画を表示します。
+WebGPU で描き、使えない端末では WebGL2 に切り替わります。どちらも使えない端末では静止画を表示します。
 
 ## English
 
@@ -50,7 +50,7 @@ GeoWater: two metres of shoreline, running in your browser.
 Waves break, foam piles up and pops, sand moves, seaweed sways. The water is simulated live in the page.
 Sandy beach or rocky reef, above or below the surface, with a single HTML tag.
 
-Three.js / WebGL2 / MIT
+Three.js / WebGPU + WebGL2 / MIT
 
 ### Longer
 
@@ -68,4 +68,4 @@ GeoWater puts a realistic shoreline on a web page.
 <geo-water scene="rock" level="3" controls></geo-water>
 ```
 
-Needs WebGL2. Devices that cannot draw the water show a still picture instead.
+Draws with WebGPU, or WebGL2 where WebGPU is not available. Devices with neither show a still picture instead.

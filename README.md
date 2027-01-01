@@ -11,7 +11,7 @@
 - **Every kind of breaker.** Spilling, plunging (with a hollow barrel), collapsing and surging waves, blended continuously.
 - **Above and below.** Put the camera under water, or right at the surface to see both.
 - **No textures, videos or 3D models.** Terrain, sand, foam and sky are all computed. The only runtime dependency is three.js.
-- **One file, about 300 KB gzipped.** WebGL2, no WebGPU needed.
+- **One file, about 340 KB gzipped.** Draws with WebGPU, and falls back to WebGL 2 where WebGPU is not available.
 
 ## Quick start
 
@@ -57,12 +57,14 @@ To play with every setting, run `npm run dev` and open http://localhost:5188. Th
 | `floats` | `none` (default) / `duck` / `wood` / `both`. Ducks and driftwood that drift with the water and get stranded on the beach |
 | `weed` | `off` removes the seaweed from the rocky reef |
 | `mesh` | `none` (default) / `split` / `lens` / `all`. Shows the wireframe, by cursor position for `split` and `lens` |
+| `renderer` | `webgl` always uses WebGL 2. Default: WebGPU where it works, otherwise WebGL 2 |
+| `tween` | `auto` (default) fills in frames between the computed ones when the device struggles / `on` always / `off` never. See [Speed](#speed) |
 | `seed` | Random seed for the terrain |
 | `walls` | `off` hides the cut sides of the block |
 | `paused` | Stops time |
 | `credit` | `off` hides the small author credit in the corner. Its class is `geowater-credit` if you want to restyle it |
 
-The tag stops by itself when it is off screen or in a hidden tab, and lowers its internal resolution when the device struggles.
+The tag stops by itself when it is off screen or in a hidden tab, and lightens its work when the device struggles (see [Speed](#speed)). With WebGPU, a change of `scene`, `floats`, `plankton`, `river`, `terrain` or `mesh` may need new shaders; the current picture keeps moving until they are ready, and `geowater-scene` fires when a new scene is in place. So change these through the attributes: calling `el.water.setScene()` directly does not wait, and can freeze the page for several seconds.
 
 ### Reduced motion and unsupported devices
 
@@ -105,6 +107,8 @@ water.update(dt, camera);
 renderer.render(scene, camera);
 ```
 
+Here GeoWater draws with your `WebGLRenderer`, so WebGL 2. WebGPU is used by the `<geo-water>` tag only; three's `WebGPURenderer` is not supported. Call `water.setTween(2)` to compute every second frame and fill in the rest.
+
 GeoWater writes depth, so your objects sort correctly with the water. Everything can be changed while running with `setScene`, `setLevel`, `setBreaker`, `setSun`, `setExposure`, `setClarity`, `setViscosity`, `setSediment`, `setPlankton`, `setRiver`, `setFloats`, `setWeed`, `setFoam`, `setSettle`, `setWalls`, `setMesh`, `setTerrain` and `reset`. Call `dispose` when you are done. All of them are described in [types/index.d.ts](types/index.d.ts), and working pages are in [examples](examples) (run `npm run build` first).
 
 ## React and TypeScript
@@ -113,25 +117,32 @@ Types are included. Write `import type {} from 'geowater/react'` once to use the
 
 ## Speed
 
-Measured after v1.1.0 (2 January 2027, three runs per scene) with the viewer's default settings on a laptop with integrated graphics (Intel Iris Xe, i5-1235U), 1440 x 900 at pixel density 2, `medium` quality, plugged in, with automatic resolution. An empty page ran at 60 fps.
+Measured on 2 January 2027, three runs per scene, on a laptop with integrated graphics (Intel Iris Xe, i5-1235U), 1440 x 900 at pixel density 2, `medium` quality, plugged in, 25 seconds after the scene was ready. An empty page ran at 56 fps, so that is the ceiling here.
 
-| Scene | fps | Internal resolution |
-|---|---|---|
-| Sand, medium waves, from above | 40 | 0.74 to 0.86 |
-| Sand, rough waves, shore view | 30 to 32 | 0.55 to 0.64 |
-| Rock, rough waves, close up | 24 | 0.55 to 0.74 |
+| Scene | Shown per second | Really computed per second | Internal resolution |
+|---|---|---|---|
+| Sand, medium waves, from above | 55 to 56 | 19 to 29 | 0.64 to 1 |
+| Sand, rough waves, shore view | 52 to 56 | 14 to 19 | 0.64 to 0.74 |
+| Rock, rough waves, close up | 50 to 54 | 18 to 19 | 0.55 to 0.74 |
 
-v1.1.0, measured in turn on the same day, ran at 34 to 38, 27 to 29 and 23 fps.
+**The rest of the frames are filled in between the computed ones.** The version before this one, which computed every frame, ran at 27 to 31, 23 to 25 and 16 to 23 fps in turn on the same day. So motion is smoother, but the water itself is not computed more often.
 
-On the author's phone, where `quality` defaults to `low`, it runs at 60 fps. It is slower on battery or when other programs are busy.
+When the device cannot keep up with the display, the tag lightens its work in this order:
 
-GeoWater draws with WebGL 2. As an experiment the water-flow step alone was ported to WebGPU (`tools/webgpu.mjs`). It gave the same answer but ran at 0.67 to 0.90 times the speed of WebGL 2 on that laptop, so the library stays on WebGL 2. The rest has not been tried on WebGPU, nor have other GPUs.
+1. **Fill in frames.** The water is computed and drawn 30 (then 20) times a second, and that work is spread evenly over the screen updates. Each screen update shows a blend of the two finished pictures before and after it, shifted along the flow of the water and the current camera. So at "55 fps", one frame in two (or two in three) is filled in, not computed. `el.stats.made` tells how many frames a second were really computed. Set `tween="off"` if you want computed frames only.
+2. **Lower the internal resolution**, down to 0.55.
+
+The first 20 seconds or so after loading are slower, because the browser and the graphics driver are still optimising the shaders.
+
+On the author's phone, where `quality` defaults to `low`, v1.1.0 ran at 60 fps; later versions have not been measured on a phone. It is slower on battery or when other programs are busy.
+
+WebGPU and WebGL 2 (52 to 56 fps) run at about the same speed on that laptop. Other GPUs have not been measured. The shaders are written once in GLSL and translated to WGSL in the browser, so both draw the same water.
 
 The first visit is slower because the browser has to compile the shaders. On that laptop it took from about 10 seconds to over 30, so consider a `poster`.
 
 ## How it works
 
-- **Water**: shallow-water equations on a 256 x 288 grid, 17 steps per frame, with wetting and drying, friction and viscosity.
+- **Water**: shallow-water equations on a 256 x 288 grid, 11 to 13 steps per 1/60 s, with wetting and drying, friction and viscosity.
 - **Breakers**: the wave front is tracked along the shore and its profile is folded forward. The shapes come from 2D fluid simulations (APIC/FLIP particles) of five breaker types, solved in advance and compressed from 527 MB to 106 KB. In between, they are interpolated.
 - **Foam**: about 100,000 particles carried by the flow, plus a foam layer with real thickness that is ray-marched per pixel. Bubbles under water are carried and rise separately.
 - **Sand**: three grain sizes are picked up, carried and dropped. The bed moves by up to 15 mm and feeds back into the flow.
