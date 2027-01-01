@@ -23,6 +23,7 @@ if (!q.has('floats')) w.setAttribute('floats', q.get('scene') === 'rock' ? 'duck
 // 検査や共有のために、URL でも指定できる
 for (const k of [
   'renderer',
+  'tween',
   'scene',
   'level',
   'view',

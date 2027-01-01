@@ -51,7 +51,7 @@ void main() {
       fbm(vUv * 5.0, ivec2(5), 6, 0.62, 10));
 }`;
 
-const GRADE = /* glsl */ `
+export const GRADE = /* glsl */ `
 // 暗部と明部に色を残す階調。純黒・純白には到達しない
 vec3 grade(vec3 c) {
   c *= uExposure; c = clamp(c, 0.0, 60.0);

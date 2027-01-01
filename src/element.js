@@ -272,6 +272,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
       else if (landUrl !== this.getAttribute('terrain')) this._reland();
     }
     water.setMesh(this.getAttribute('mesh'));
+    water.setTween(this.getAttribute('tween') === 'on');
     this.addEventListener(
       'pointermove',
       (this._aim ||= (e) => {

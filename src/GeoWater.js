@@ -3,6 +3,7 @@ import { optics, amount, swatch, visibility, VEIL } from './turbidity.js';
 import { FULLSCREEN_VS } from './shaders/common.js';
 import * as TS from './shaders/terrain.js';
 import * as SS from './shaders/sim.js';
+import { Tween } from './tween.js';
 import * as RS from './shaders/render.js';
 import { FRONT_FS } from './shaders/breaker.js';
 const nets = (k) => (k === 'net' ? 1 : 0); // 落ち着いた泡の形
@@ -959,7 +960,7 @@ export class GeoWater extends THREE.Group {
     );
     this._disposables.push(this.surface.material);
     this.surface.frustumCulled = false;
-    this.surface.onBeforeRender = (r, sc, cam) => this._render(cam);
+    this.surface.onBeforeRender = (r, sc, cam) => (this._tween?.on ? this._tween.show(cam) : this._render(cam));
     this.add(this.surface);
     // 泡と飛沫の粒(点)。最大値で重ねると気泡どうしの境目が残る
     const n = this.q.grains,
@@ -1142,6 +1143,12 @@ export class GeoWater extends THREE.Group {
 
   // 埋め込み先のカメラで位置→陰影の順に描く(three が合成メッシュを描く直前に呼ぶ)
   _render(camera) {
+    this._drawPos(camera);
+    this._drawAir();
+    this._drawShade();
+    this._drawFoam();
+  }
+  _drawPos(camera) {
     const r = this.renderer,
       cur = r.getRenderTarget();
     const sz = cur ? this._v2.set(cur.width, cur.height) : r.getDrawingBufferSize(this._v2);
@@ -1182,6 +1189,10 @@ export class GeoWater extends THREE.Group {
           this._run('underPos', this._gRT, {});
         }
       }
+    });
+  }
+  _drawAir() {
+    this._guard(() => {
       {
         const c = this.shared.uCam.value,
           g = (v, m) => Math.max(Math.abs(v) - m, 0),
@@ -1193,7 +1204,13 @@ export class GeoWater extends THREE.Group {
         if (d < 0.003) this._points(this._airMat, this._nRT, false);
         if (d < 0.006 && this.opts.walls && Math.max(Math.abs(c.z), -c.x) > 1) this._points(this._airWall, this._nRT, false);
       } // 砂粒が 1 画素よりずっと小さい遠目では省く
+    });
+  }
+  _drawShade() {
+    const r = this.renderer;
+    this._guard(() => {
       r.setRenderTarget(this._sRT);
+      r.setClearColor(0x000000, 0);
       r.clear(true, false, false);
       this._run('shade', this._sRT, {});
       if (this.opts.walls) this._run('shadeWall', this._sRT, {});
@@ -1208,6 +1225,11 @@ export class GeoWater extends THREE.Group {
         if (this._weedOn) r.render(this._wd.col, this._qCam);
         if (this._flOn) r.render(this._fl.col, this._qCam);
       }
+    });
+  }
+  _drawFoam() {
+    const r = this.renderer;
+    this._guard(() => {
       r.setRenderTarget(this._vRT);
       r.setClearColor(0x000000, 0);
       r.clear(true, true, false);
@@ -1462,6 +1484,12 @@ export class GeoWater extends THREE.Group {
     W.u.tWP.value = W.rt[0].textures[0];
     W.u.tWV.value = W.rt[0].textures[1];
   }
+  /** 間のコマを補う(tween.js)。計算と描画を毎秒30回にして2回の画面更新に割り振り、間の1コマは水の速さから作る */
+  setTween(on) {
+    if (!on) this._tween?.stop();
+    else (this._tween ||= new Tween(this)).start();
+    return this;
+  }
   setWalls(on) {
     this.opts.walls = !!on;
     this._gMesh.geometry.setDrawRange(0, on ? Infinity : this._topCount);
@@ -1558,6 +1586,7 @@ export class GeoWater extends THREE.Group {
 
   // ---------------- 公開 API ----------------
   setScene(name) {
+    this._tween?.reset();
     this.sceneName = name in SCENES ? name : 'sand';
     this._sea();
     const s = SCENES[this.sceneName];
@@ -2231,9 +2260,13 @@ export class GeoWater extends THREE.Group {
     });
   }
   _compose() {
+    this._lay();
+    this._top();
+  }
+  /** 水面の形、集光 */
+  _top() {
     const R = this.R,
       L = LEVELS[this.opts.level];
-    this._lay();
     this._guard(() => {
       this._run('ripple', R.ripple, { uTime: this.time });
       this._run('vol', R.vol, {
@@ -2290,6 +2323,7 @@ export class GeoWater extends THREE.Group {
 
   /** dt 秒進めて描画用テクスチャを更新する */
   update(dt, camera) {
+    if (this._tween?.update(dt, camera)) return;
     const h = 1 / 60;
     this.acc = Math.min(this.acc + dt, 2.5 * h);
     const n = Math.floor(this.acc / h + 0.02);
