@@ -1,17 +1,17 @@
 // 紹介動画(20秒、1920×1080、60コマ/秒)。先に node tools/browser.mjs と npm run dev を起動しておく
 // node tools/film.mjs A       場面 A のコマを shots/film/A に書き出す(A〜F)。2560×1440 で描いて縮める。水の進みは実際と同じ速さ
 // TRY=30 node tools/film.mjs A   30コマおきの粗い試し撮り → shots/try-A.jpg
-// node tools/film.mjs join    全場面をつなぎ、題字と札を重ねて release/ に書き出す
+// node tools/film.mjs join    全場面をつなぎ、題字を重ねて release/ に書き出す
 import puppeteer from 'puppeteer-core'; import sharp from 'sharp'; import fs from 'node:fs'; import { execFileSync } from 'node:child_process';
 const FPS = 60, U = { az: -1.35, pol: 1.66, d: 0.5, t: [-0.36, -0.045, 0.1], fov: 62 };
-// q: 設定、at: 何秒目から撮るか、len: 長さ、a → b: 視点、tag: 左下の札(実際に指定している属性だけを書く)
+// q: 設定、at: 何秒目から撮るか、len: 長さ、a → b: 視点
 const SHOTS = {
   A: { q: 'scene=sand&floats=both', at: 3, len: 4, a: { az: 1.28, pol: 1.02, d: 4.1, t: [0, -0.14, 0] }, b: { az: 1.0, pol: 1.04, d: 3.3, t: [0.02, -0.1, 0] } },
-  B: { q: 'scene=sand&floats=both', at: 5.3, len: 3, a: { az: 1.25, pol: 0.95, d: 0.95, t: [0.24, 0.02, 0.1] }, b: { az: 1.1, pol: 0.9, d: 0.8, t: [0.26, 0.02, 0.08] }, tag: 'scene="sand" floats="both"' },
-  C: { q: 'scene=sand&floats=both&breaker=plunging', at: 3, len: 3, a: { az: 0.12, pol: 1.4, d: 0.72, t: [-0.38, 0.07, 0.98] }, b: { az: 0.12, pol: 1.4, d: 0.72, t: [-0.1, 0.085, 0.98] }, tag: 'breaker="plunging"' },
-  D: { q: 'scene=rock&level=3&floats=duck', at: 4.6, len: 3.5, a: { az: 1.25, pol: 0.85, d: 1.05, t: [0.2, 0.04, 0.0] }, b: { az: 1.05, pol: 0.85, d: 0.8, t: [0.26, 0.04, -0.04] }, tag: 'scene="rock" level="3"' },
-  E: { q: 'scene=rock', at: 3, len: 3, a: { ...U, d: 0.56 }, b: { ...U, az: -1.27, d: 0.46 }, tag: 'scene="rock" view="under"' },
-  F: { q: 'scene=rock&floats=duck', at: 3, len: 3.5, a: { az: 0.8, pol: 1.0, d: 3.8, t: [0, -0.1, 0] }, b: { az: 1.05, pol: 1.0, d: 5.0, t: [0, -0.08, 0] }, tag: 'mesh="split"', mesh: true },
+  B: { q: 'scene=sand&floats=both', at: 5.3, len: 3, a: { az: 1.25, pol: 0.95, d: 0.95, t: [0.24, 0.02, 0.1] }, b: { az: 1.1, pol: 0.9, d: 0.8, t: [0.26, 0.02, 0.08] } },
+  C: { q: 'scene=sand&floats=both&breaker=plunging', at: 3, len: 3, a: { az: 0.12, pol: 1.4, d: 0.72, t: [-0.38, 0.07, 0.98] }, b: { az: 0.12, pol: 1.4, d: 0.72, t: [-0.1, 0.085, 0.98] } },
+  D: { q: 'scene=rock&level=3&floats=duck', at: 4.6, len: 3.5, a: { az: 1.25, pol: 0.85, d: 1.05, t: [0.2, 0.04, 0.0] }, b: { az: 1.05, pol: 0.85, d: 0.8, t: [0.26, 0.04, -0.04] } },
+  E: { q: 'scene=rock', at: 3, len: 3, a: { ...U, d: 0.56 }, b: { ...U, az: -1.27, d: 0.46 } },
+  F: { q: 'scene=rock&floats=duck', at: 3, len: 3.5, a: { az: 0.8, pol: 1.0, d: 3.8, t: [0, -0.1, 0] }, b: { az: 1.05, pol: 1.0, d: 5.0, t: [0, -0.08, 0] }, mesh: true },
 };
 const cmd = process.argv[2], t0 = Date.now();
 if (SHOTS[cmd]) {
@@ -44,17 +44,10 @@ if (cmd === 'join') {
   const title = (sub) => `<g font-family="Segoe UI" fill="${ink}"><text x="92" y="150" font-size="104" font-weight="600">GeoWater</text><text x="98" y="208" font-size="38">${sub}</text></g>`;
   await png('title', title('Real-time shoreline for the web'));
   await png('end', title('Three.js · WebGL2 · MIT') + `<text x="1828" y="1012" font-family="Segoe UI" font-size="30" text-anchor="end" fill="${ink}">© miiol</text>`);
-  const F = 0.3, over = { A: ['title', 0.2, 3.5] };
-  for (const k of K) {
-    const s = SHOTS[k];
-    if (!s.tag) continue;
-    const x = `<geo-water ${s.tag}>`;
-    await png('tag' + k, `<rect x="92" y="946" width="${x.length * 17.6 + 48}" height="66" rx="8" fill="#eef0ea" fill-opacity=".9"/><text x="116" y="989" font-family="Consolas" font-size="32" fill="${ink}" xml:space="preserve">${x.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</text>`);
-    over[k] = ['tag' + k, 0.1, k === 'F' ? 2 : s.len - 0.05];
-  }
-  // 場面ごとに動画にして(札は最後の場面だけ2枚)、最後に無劣化でつなぐ
+  const F = 0.3, over = { A: ['title', 0.2, 3.5], F: ['end', 2.05, 9] };
+  // 場面ごとに動画にして(題字は最初と最後の場面だけ)、最後に無劣化でつなぐ
   const t = K.reduce((a, k) => a + SHOTS[k].len, 0), enc = (k) => {
-    const o = [over[k], ...(k === 'F' ? [['end', 2.05, 9]] : [])], n = SHOTS[k].len;
+    const o = over[k] ? [over[k]] : [], n = SHOTS[k].len;
     let f = '[0:v]null[v0]';
     o.forEach(([, a, b], i) => { f += `;[${i + 1}:v]format=rgba,fade=in:st=${a}:d=${F}:alpha=1,fade=out:st=${b - F}:d=${F}:alpha=1[o${i}];[v${i}][o${i}]overlay=format=gbrp:enable='between(t,${a},${b})'[v${i + 1}]`; });
     f += `;[v${o.length}]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[v]`;
