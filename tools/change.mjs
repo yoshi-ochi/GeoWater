@@ -52,13 +52,14 @@ for (const [name, js] of [
     let last = performance.now();
     new Function('w', 'W', js)(w, W);
     await new Promise((r) => {
-      const t0 = last,
-        f = () => {
-          const t = performance.now();
-          d.push(t - last);
-          last = t;
-          t - t0 < 2200 ? requestAnimationFrame(f) : r();
-        };
+      let wait = last;
+      const f = () => {
+        const t = performance.now();
+        d.push(t - last);
+        last = t;
+        if (w._busy) wait = t; // 用意が済んで切り替わってから 2.2 秒
+        t - wait < 2200 ? requestAnimationFrame(f) : r();
+      };
       requestAnimationFrame(f);
     });
     await w.renderer.finish?.();
