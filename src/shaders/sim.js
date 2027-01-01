@@ -78,29 +78,15 @@ vec3 axis(vec4 m2, vec4 m1, vec4 c, vec4 p1, vec4 p2) {
   float src = -0.5 * uG * (cl.x + cr.x) * ((cr.y - cr.x) - (cl.y - cl.x));
   return vec3(fw.x - fe.x, fw.w - fe.y + src, fw.z - fe.z);
 }
-void main() {
-  ivec2 c = ivec2(gl_FragCoord.xy);
-  N = textureSize(tState, 0);
+// 両軸の寄与 dx, dz をもとに、1歩先の値を決める(C W E S NN = 自分と四方)
+vec4 finish(ivec2 c, vec4 q, vec4 C, vec4 W, vec4 E, vec4 S, vec4 NN, vec3 dx, vec3 dz, float time) {
   float idx = float(N.y) / 2.0;
-  vec4 q = T(c);
-  vec4 C = prim(q);
-  vec4 W = prim(T(c + ivec2(-1,0))), E = prim(T(c + ivec2(1,0)));
-  vec4 S = prim(T(c + ivec2(0,-1))), NN = prim(T(c + ivec2(0,1)));
-  if (C.x + W.x + E.x + S.x + NN.x < 1e-7) {
-    outColor = vec4(0.0, 0.0, 0.0, q.w);
-    return;
-  }
-  vec4 WW = prim(T(c + ivec2(-2,0))), EE = prim(T(c + ivec2(2,0)));
-  vec4 SS = prim(T(c + ivec2(0,-2))), N2 = prim(T(c + ivec2(0,2)));
-  vec3 dx = axis(WW, W, C, E, EE);
-  vec3 dz = axis(SS.xywz, S.xywz, C.xywz, NN.xywz, N2.xywz);
   float k = uDt * idx;
   float h = q.x + k * (dx.x + dz.x);
   vec2 m = q.yz + k * vec2(dx.y + dz.z, dx.z + dz.y);
   h = max(h, 0.0);
   if (h < 1e-6) {
-    outColor = vec4(0.0, 0.0, 0.0, q.w);
-    return;
+    return vec4(0.0, 0.0, 0.0, q.w);
   }
   // 渦粘性: 水そのものはさらさらなので、せん断の強い所だけに効かせる(Smagorinsky)
   vec2 lap = W.zw + E.zw + S.zw + NN.zw - 4.0 * C.zw;
@@ -143,7 +129,7 @@ void main() {
     for (int i = 0; i < 5; i++) {
       float w = uWave[i].w;
       float d = uWaveB[i].x * (sin(PI * p.y + w) + 0.55 * sin(2.0 * PI * p.y + 2.3 * w) + 0.35 * sin(3.0 * PI * p.y + 4.1 * w));
-      float t = (uTime - uWave[i].x - d) / uWave[i].z;
+      float t = (time - uWave[i].x - d) / uWave[i].z;
       // 前面が急で後ろが緩い非対称の波形
       float tt = t < 0.0 ? t * 1.35 : t * 0.72;
       float amp = uWave[i].y * (1.0 + 0.22 * sin(PI * p.y + w * 1.7) + 0.14 * sin(PI * p.y * 3.0 + w * 3.1));
@@ -160,7 +146,24 @@ void main() {
     u.x += ((eta - out_ * (1.0 - zone)) * c0 / H - u.x) * r;
     u.y *= 1.0 - r;
   }
-  outColor = vec4(h, u * h, q.w);
+  return vec4(h, u * h, q.w);
+}
+void main() {
+  ivec2 c = ivec2(gl_FragCoord.xy);
+  N = textureSize(tState, 0);
+  vec4 q = T(c);
+  vec4 C = prim(q);
+  vec4 W = prim(T(c + ivec2(-1,0))), E = prim(T(c + ivec2(1,0)));
+  vec4 S = prim(T(c + ivec2(0,-1))), NN = prim(T(c + ivec2(0,1)));
+  if (C.x + W.x + E.x + S.x + NN.x < 1e-7) {
+    outColor = vec4(0.0, 0.0, 0.0, q.w);
+    return;
+  }
+  vec4 WW = prim(T(c + ivec2(-2,0))), EE = prim(T(c + ivec2(2,0)));
+  vec4 SS = prim(T(c + ivec2(0,-2))), N2 = prim(T(c + ivec2(0,2)));
+  vec3 dx = axis(WW, W, C, E, EE);
+  vec3 dz = axis(SS.xywz, S.xywz, C.xywz, NN.xywz, N2.xywz);
+  outColor = finish(c, q, C, W, E, S, NN, dx, dz, uTime);
 }`;
 
 // 水面を描画解像度に整える。S0 = (傾きx, 傾きz, 水深, 水面高)

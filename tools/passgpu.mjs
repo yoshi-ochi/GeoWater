@@ -6,6 +6,7 @@ const [, , sc = 'sand', lv = 2, v = 'oblique', W = 1440, H = 900] = process.argv
   E = process.env;
 const b = await puppeteer.connect({ browserWSEndpoint: fs.readFileSync('shots/ws.txt', 'utf8'), defaultViewport: null }),
   p = await b.newPage();
+let errs = 0;
 setTimeout(
   async () => {
     console.log('時間切れ');
@@ -15,16 +16,17 @@ setTimeout(
   +(E.T || 58) * 1000,
 ).unref();
 p.on('pageerror', (e) => console.log('ERR', e.message.slice(0, 400)));
-p.on('console', (m) => m.type() === 'error' && console.log(m.text().slice(0, 500)));
+p.on('console', (m) => m.type() === 'error' && errs++ < 2 && console.log(m.text().slice(0, 300)));
 await p.setViewport({ width: +W, height: +H });
 await p.goto(`http://localhost:${E.PORT || 5188}/shot.html?scene=${sc}&level=${lv}&renderer=webgpu&${E.Q || ''}`);
 await p.waitForFunction('window.ready', { timeout: 50000 });
 const r = await p.evaluate(
-  async (v, N, res, at, K) => {
+  async (v, N, res, at, K, kern, PR) => {
     const R = w.renderer,
       W = w.water;
     w.setView(v, true);
-    w.pixelRatio = 1.571;
+    for (const k of kern) if (W.P[k]) W.P[k].kernel = W.P[k].kernel ? null : true; // 手書きの核があれば外す
+    w.pixelRatio = PR;
     w.resize();
     W.resolution = res;
     for (let i = 0; i < at * 60; i++) {
@@ -106,6 +108,8 @@ const r = await p.evaluate(
   +(E.RES || 0.74),
   +(E.AT || 2.5),
   +(E.K || 12),
+  (E.KERN || '').split(','), // 描画と計算シェーダーを入れ替えて比べる処理の名前
+  +(E.PR || 1.571),
 );
 const NOM = 0.58, // 基準の計算が、速い状態で掛かる時間[ms]
   rf = r.t.find((x) => x[0] === '基準')[1],

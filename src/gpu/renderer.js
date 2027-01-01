@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { translate } from './glsl.js';
+import * as KERNELS from './kernels.js';
 
 // WebGPU で描く側。GeoWater が使う範囲だけ、three の WebGLRenderer と同じ呼び方で受け取る
 // (描画先の切り替え、消去、全画面の計算、点、三角形の網)。シェーダーは GLSL を WGSL に訳して使う
@@ -75,6 +76,7 @@ export class GPURenderer {
   }
   constructor(device, adapter, { canvas } = {}) {
     this.isGPURenderer = true;
+    this.kernels = KERNELS;
     this.device = device;
     this.adapter = adapter;
     this.domElement = canvas;
@@ -405,6 +407,76 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       this._pass.end();
       this._pass = null;
     }
+    if (this._cp) {
+      this._cp.end();
+      this._cp = null;
+    }
+  }
+  /** 全画面の計算を計算シェーダーで行う。続けて呼ぶ間は1つの組にまとめる */
+  _dispatch(m, T) {
+    const r = this._rt(T),
+      [e, t] = this._mat(
+        m,
+        false,
+        false,
+        r.c.map((g) => g.fmt),
+      );
+    let p = e.pipe.get(t.k);
+    const desc = { label: m.name, layout: t.lay, compute: { module: t.cm } };
+    if (!p) e.pipe.set(t.k, (p = {}));
+    if (this._want) {
+      this._want.push(
+        (p.wait ||= this.device.createComputePipelineAsync(desc).then(
+          (x) => (p.pipe ||= x),
+          (x) => console.error('GeoWater WebGPU:', m.name, x.message),
+        )),
+      );
+      return;
+    }
+    p.pipe ||= this.device.createComputePipeline(desc);
+    this.info.draws++;
+    this._pend.delete(T);
+    const [key, ent] = this._bind(t, m.uniforms),
+      at = this._write(t, m.uniforms, r.w, r.h),
+      bg = this._group(t, key + '>' + r.c[0].id, ent, () =>
+        r.c.slice(0, t.outs).map((g, i) => ({ binding: t.store + i, resource: g.at })),
+      );
+    if (!this._cp || (this.profile && this._cpL !== m.name)) {
+      this._end();
+      this._cp = this._encoder().beginComputePass(this._stamp(m.name, true, true));
+      this._cpL = m.name;
+    }
+    for (const g of r.c) g.stale = true;
+    this._cp.setPipeline(p.pipe);
+    this._cp.setBindGroup(0, bg, [at]);
+    this._cp.dispatchWorkgroups(Math.ceil(r.w / t.size[0]), Math.ceil(r.h / t.size[1]));
+  }
+  /** 材質の読むテクスチャを集める */
+  _bind(t, U) {
+    const ent = [];
+    let key = t.id;
+    for (const x of t.textures) {
+      const v = U[x.name]?.value ?? null,
+        g = this._res(v, x.dim);
+      key += ',' + g.id;
+      ent.push({ binding: x.binding, resource: g.view });
+      if (x.sampler) {
+        const s = this._sampler(v);
+        key += '.' + s.id;
+        ent.push({ binding: x.sampler, resource: s });
+      }
+    }
+    return [key, ent];
+  }
+  _group(t, key, ent, more) {
+    let bg = this._bg.get(key);
+    if (!bg) {
+      if (more) ent.push(...more());
+      ent.push({ binding: 0, resource: { buffer: this._ub, size: t.uniformSize } });
+      bg = this.device.createBindGroup({ layout: t.bgl, entries: ent });
+      this._bg.set(key, bg);
+    }
+    return bg;
   }
   _begin(t, label) {
     const p = this._pend.get(t);
@@ -462,7 +534,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
   }
 
   // ---- 材質 ----
-  _mat(m, pts, screen) {
+  _mat(m, pts, screen, formats) {
     let e = this._mats.get(m);
     if (!e || e.v !== m.version) {
       if (!e) m.addEventListener('dispose', () => this._mats.delete(m));
@@ -471,7 +543,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     }
     const U = m.uniforms,
       fix = {};
-    let k = (pts ? 'p' : '') + (screen ? 's' : '');
+    let k = (pts ? 'p' : '') + (screen ? 's' : '') + (formats ? 'c' + formats : '');
     for (const n of (e.fix ||= FIX.filter((n) =>
       new RegExp(`uniform [^;]*\\b${n}\\b`).test(m.vertexShader + m.fragmentShader),
     ))) {
@@ -480,16 +552,60 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     }
     let t = e.tr.get(k);
     if (!t) {
-      t = translate(m.vertexShader, m.fragmentShader, { points: pts, screen, noDepth: screen, fix });
+      t = translate(m.vertexShader, m.fragmentShader, {
+        points: pts,
+        screen,
+        noDepth: screen,
+        fix,
+        compute: formats && { ...(typeof m.kernel === 'object' ? m.kernel : {}), formats },
+      });
       t.id = uid++;
       t.k = k;
       const d = this.device;
-      t.vm = d.createShaderModule({ label: m.name + ' vs', code: t.vertex });
-      t.fm = d.createShaderModule({ label: m.name + ' fs', code: t.fragment });
-      const ent = [{ binding: 0, visibility: 3, buffer: { hasDynamicOffset: true, minBindingSize: t.uniformSize } }];
+      if (formats) t.cm = d.createShaderModule({ label: m.name + ' cs', code: t.compute });
+      else {
+        t.vm = d.createShaderModule({ label: m.name + ' vs', code: t.vertex });
+        t.fm = d.createShaderModule({ label: m.name + ' fs', code: t.fragment });
+      }
+      const ent = [
+        { binding: 0, visibility: formats ? 4 : 3, buffer: { hasDynamicOffset: true, minBindingSize: t.uniformSize } },
+      ];
+      if (formats)
+        for (let i = 0; i < t.outs; i++)
+          ent.push({ binding: t.store + i, visibility: 4, storageTexture: { access: 'write-only', format: formats[i] } });
       for (const x of t.textures) {
+        if (formats) x.vis = 4;
         ent.push({ binding: x.binding, visibility: x.vis, texture: { sampleType: 'float', viewDimension: x.dim } });
         if (x.sampler) ent.push({ binding: x.sampler, visibility: x.vis, sampler: {} });
+      }
+      if (t.gather) {
+        // 粒を集める計算の側
+        const G = t.gather,
+          rw = { buffer: { type: 'storage' } };
+        G.bgl = d.createBindGroupLayout({
+          entries: [
+            { ...ent[0], visibility: 4 },
+            ...t.textures.flatMap((x) =>
+              x.vis & 1
+                ? [
+                    { binding: x.binding, visibility: 4, texture: { sampleType: 'float', viewDimension: x.dim } },
+                    ...(x.sampler ? [{ binding: x.sampler, visibility: 4, sampler: {} }] : []),
+                  ]
+                : [],
+            ),
+            { binding: G.buf, visibility: 4, ...rw },
+            { binding: G.arg, visibility: 4, ...rw },
+          ],
+        });
+        G.desc = {
+          label: m.name,
+          layout: d.createPipelineLayout({ bindGroupLayouts: [G.bgl] }),
+          compute: { module: d.createShaderModule({ label: m.name + ' gather', code: G.compute }) },
+        };
+        t.vm = d.createShaderModule({ label: m.name + ' vs', code: G.vertex });
+        ent.splice(1, ent.length, ...ent.slice(1).filter((x) => x.visibility & 2));
+        for (const x of ent.slice(1)) x.visibility = 2;
+        ent.push({ binding: G.buf, visibility: 1, buffer: { type: 'read-only-storage' } });
       }
       t.bgl = d.createBindGroupLayout({ entries: ent });
       t.lay = d.createPipelineLayout({ bindGroupLayouts: [t.bgl] });
@@ -505,6 +621,11 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
       k = `${t.k}/${sig}/${m.side}`;
     let p = e.pipe.get(k);
     if (p && (p.pipe || this._want)) return [t, p];
+    if (t.gather && !t.gather.pipe) {
+      const G = t.gather;
+      if (this._want) this._want.push((G.wait ||= this.device.createComputePipelineAsync(G.desc).then((x) => (G.pipe ||= x))));
+      else G.pipe = this.device.createComputePipeline(G.desc);
+    }
     const depth = !screen && target.depthBuffer,
       fm = screen ? [this.format] : this._rt(target).c.map((g) => g.fmt);
     const on = m.blending === THREE.CustomBlending || (m.transparent && m.blending !== THREE.NoBlending);
@@ -611,32 +732,17 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     return at;
   }
   draw(m, geo, pts) {
-    const T = this._target,
-      [t, p] = this._pipe(m, pts, T, geo);
+    const T = this._target;
+    if (m.kernel && T) return this._dispatch(m, T);
+    const [t, p] = this._pipe(m, pts, T, geo);
     if (this._want) return;
     this.info.draws++;
     const U = m.uniforms,
-      ent = [];
-    let key = t.id;
-    for (const x of t.textures) {
-      const v = U[x.name]?.value ?? null,
-        g = this._res(v, x.dim);
-      key += ',' + g.id;
-      ent.push({ binding: x.binding, resource: g.view });
-      if (x.sampler) {
-        const s = this._sampler(v);
-        key += '.' + s.id;
-        ent.push({ binding: x.sampler, resource: s });
-      }
-    }
+      [key, ent] = this._bind(t, U);
     const r = T ? this._rt(T) : { w: this.domElement.width, h: this.domElement.height },
       at = this._write(t, U, r.w, r.h);
-    let bg = this._bg.get(key);
-    if (!bg) {
-      ent.push({ binding: 0, resource: { buffer: this._ub, size: t.uniformSize } });
-      bg = this.device.createBindGroup({ layout: t.bgl, entries: ent });
-      this._bg.set(key, bg);
-    }
+    if (t.gather) return this._drawPoints(t, p, m, T, geo.attributes.position.count, at, key, ent);
+    const bg = this._group(t, key, ent);
     const P = this._begin(T, m.name);
     if (this._bound !== p) {
       P.setPipeline(p.pipe);
@@ -646,11 +752,54 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }
     const G = t.attrs.length || geo.index ? this._geom(geo) : null;
     t.attrs.forEach((a, i) => P.setVertexBuffer(i, G.attr(a.name)));
     const inst = geo.instanceCount && Number.isFinite(geo.instanceCount) ? geo.instanceCount : 1;
-    if (pts) P.draw(4, geo.attributes.position.count);
-    else if (geo.index) {
+    if (geo.index) {
       P.setIndexBuffer(G.index, G.it);
       P.drawIndexed(Math.min(geo.index.count, geo.drawRange.count), inst);
     } else P.draw(Math.min(geo.attributes.position.count, geo.drawRange.count), inst);
+  }
+
+  /** 見える粒だけを計算シェーダーで集め、その数だけ描く */
+  _drawPoints(t, p, m, T, n, at, key, ent) {
+    const G = t.gather,
+      d = this.device,
+      size = n * G.stride;
+    if (!this._pb || this._pb.size < size) {
+      this._pb = d.createBuffer({ size, usage: GPUBufferUsage.STORAGE });
+      this._pa ||= d.createBuffer({
+        size: 20,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST,
+      });
+      this._pi ||= new Map();
+      this._bg.clear();
+    }
+    // 初めの値(四角形の4点、0個、…、粒の総数)
+    let init = this._pi.get(n);
+    if (!init) {
+      init = d.createBuffer({ size: 20, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+      d.queue.writeBuffer(init, 0, new Uint32Array([4, 0, 0, 0, n]));
+      this._pi.set(n, init);
+    }
+    const on = (v) =>
+        ent.filter((e) => t.textures.some((x) => x.vis & v && (x.binding === e.binding || x.sampler === e.binding))),
+      pts = { binding: G.buf, resource: { buffer: this._pb } },
+      a = this._group({ uniformSize: t.uniformSize, bgl: G.bgl }, key + 'g', on(1), () => [
+        pts,
+        { binding: G.arg, resource: { buffer: this._pa } },
+      ]),
+      b = this._group(t, key, on(2), () => [pts]);
+    this._end();
+    const e = this._encoder();
+    e.copyBufferToBuffer(init, 0, this._pa, 0, 20);
+    const c = e.beginComputePass(this._stamp(m.name, true, true));
+    c.setPipeline(G.pipe);
+    c.setBindGroup(0, a, [at]);
+    c.dispatchWorkgroups(Math.ceil(n / 64));
+    c.end();
+    const P = this._begin(T, m.name);
+    P.setPipeline(p.pipe);
+    this._bound = null;
+    P.setBindGroup(0, b, [at]);
+    P.drawIndirect(this._pa, 0);
   }
 
   // ---- 計測 ----

@@ -636,6 +636,7 @@ export class GeoWater extends THREE.Group {
         uSeedW: new THREE.Vector4(),
       }),
     };
+    for (const k in this.renderer.kernels) if (this.P[k]) this.P[k].kernel = this.renderer.kernels[k]; // WebGPU の計算シェーダー版
     this.P.vol.uniforms.uFroth = this.shared.uFroth;
     this.P.lace.uniforms.uNet = this.P.stay.uniforms.uNet = this.shared.uNet;
   }

@@ -7,6 +7,7 @@ const [, , sc = 'sand', lv = 2, v = 'oblique', A = 'webgl', B = 'webgpu', rep = 
   [W, H] = (E.SIZE || '1440x900').split('x').map(Number);
 const b = await puppeteer.connect({ browserWSEndpoint: fs.readFileSync('shots/ws.txt', 'utf8'), defaultViewport: null }),
   ps = [];
+let errs = 0;
 setTimeout(
   async () => {
     console.log('時間切れ');
@@ -19,7 +20,7 @@ const open = async (ren, q) => {
   const p = await b.newPage();
   ps.push(p);
   p.on('pageerror', (e) => console.log('ERR', e.message.slice(0, 400)));
-  p.on('console', (m) => m.type() === 'error' && console.log(m.text().slice(0, 500)));
+  p.on('console', (m) => m.type() === 'error' && errs++ < 2 && console.log(m.text().slice(0, 300)));
   await p.setViewport({ width: W, height: H });
   await p.goto(`http://localhost:${E.PORT || 5188}/shot.html?scene=${sc}&level=${lv}&renderer=${ren}&${E.Q || ''}&${q || ''}`);
   await p.waitForFunction('window.ready', { timeout: 50000 });
