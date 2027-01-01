@@ -17,7 +17,13 @@ http://localhost:5188 を開く。左ドラッグで回転、右ドラッグで�
 
 ## サイトに載せる
 
-`npm run build` で作られる1ファイル(圧縮時 約 300 KB)を置くだけ。
+1ファイル(圧縮時 約 300 KB)を置くだけ。[公開ページ](https://github.com/yoshi-ochi/GeoWater/releases)の `geowater-1.1.0.tgz` を展開し、`package/dist` の `geowater.standalone.js` と `posters` フォルダを使う。自分で作るなら `npm run build` で `dist` にできる。
+
+npm には未登録。ビルドツールを使うなら、同じファイルを直接入れる。
+
+```
+npm install three https://github.com/yoshi-ochi/GeoWater/releases/download/v1.1.0/geowater-1.1.0.tgz
+```
 
 ```html
 <geo-water scene="sand" level="2" view="shore" controls style="display:block;height:420px"></geo-water>

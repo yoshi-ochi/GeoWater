@@ -15,19 +15,20 @@
 
 ## Quick start
 
-GeoWater is not on npm yet, so build it from source:
-
-```
-npm install
-npm run build
-```
-
-Copy `dist/geowater.standalone.js` and the `dist/posters` folder to your site:
+Download `geowater-1.1.0.tgz` from the [releases page](https://github.com/yoshi-ochi/GeoWater/releases) and unpack it, then copy `geowater.standalone.js` and the `posters` folder from its `package/dist` to your site:
 
 ```html
 <geo-water scene="sand" level="2" view="shore" controls style="display:block;height:420px"></geo-water>
 <script type="module" src="./geowater.standalone.js"></script>
 ```
+
+With a bundler, install the same file. GeoWater is not on the npm registry yet.
+
+```
+npm install three https://github.com/yoshi-ochi/GeoWater/releases/download/v1.1.0/geowater-1.1.0.tgz
+```
+
+To build it yourself, clone this repository and run `npm install` and `npm run build`. The files appear in `dist`.
 
 To play with every setting, run `npm run dev` and open http://localhost:5188. The viewer's controls are pictograms; hover one to see its name. Left-drag to rotate, right-drag to move, scroll to zoom. On a phone, one finger rotates and two fingers move and zoom. The arrow keys rotate, Shift + arrow keys move, and + / - zoom. Settings also work in the URL: `?scene=rock&level=3&view=close`.
 

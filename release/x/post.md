@@ -2,7 +2,7 @@
 
 動画: `geowater-x.mp4`(20秒、音なし)
 
-公開ページができたら「公開版」の `[URL]` を差し替えて使います。まだ URL がない間は「予告版」を使います。
+v1.1.0 を公開したので「公開版」を使います。「予告版」は公開前の文面の控えです。
 
 ## 日本語
 
@@ -15,7 +15,7 @@
 
 HTMLのタグ1つで置けます。Three.js製、MITライセンスです。
 
-[URL]
+https://github.com/yoshi-ochi/GeoWater
 #threejs
 ```
 
@@ -50,7 +50,7 @@ Waves break, foam piles up and pops, sand moves, seaweed sways. The water is sim
 
 One HTML tag. Three.js, MIT licensed.
 
-[URL]
+https://github.com/yoshi-ochi/GeoWater
 #threejs
 ```
 
