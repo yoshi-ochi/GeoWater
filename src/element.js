@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GeoWater } from './GeoWater.js';
+import { GPURenderer } from './gpu/renderer.js';
 import { Orbit, VIEWS, ROCK_VIEWS } from './orbit.js';
 import { loadTerrain } from './terrain.js';
 
@@ -200,13 +201,19 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
   async _init(c) {
     await new Promise((r) => setTimeout(r));
     if (!this._on) return; // 直後にスクリプトが設定した属性も拾う
-    const r = (this.renderer = new THREE.WebGLRenderer({
-      canvas: c,
-      antialias: false,
-      alpha: true,
-      powerPreference: 'high-performance',
-      preserveDrawingBuffer: this.hasAttribute('preserve'),
-    }));
+    const want = this.getAttribute('renderer'); // 'webgl' = 必ず WebGL2, それ以外は WebGPU を優先し、使えなければ WebGL2
+    const gpu = want === 'webgl' ? null : await GPURenderer.create({ canvas: c, powerPreference: 'high-performance' });
+    if (!this._on) return gpu?.dispose();
+    const r = (this.renderer =
+      gpu ||
+      new THREE.WebGLRenderer({
+        canvas: c,
+        antialias: false,
+        alpha: true,
+        powerPreference: 'high-performance',
+        preserveDrawingBuffer: this.hasAttribute('preserve'),
+      }));
+    this.backend = gpu ? 'webgpu' : 'webgl2';
     r.setClearColor(0x000000, 0);
     this.scene3 = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(34, 1, 0.03, 30);
@@ -431,7 +438,8 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     for (let i = 0; i < n; i++) {
       this.water._step(1 / 60, this.water.q.sub);
       if (i % 2) this.water._lay();
-      if (i % 30 === 29) g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px);
+      if (this.renderer.isGPURenderer) this.renderer.flush();
+      else if (i % 30 === 29) g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px);
     }
     this.water._compose();
     this.draw();

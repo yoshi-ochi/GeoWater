@@ -159,7 +159,8 @@ export class GeoWater extends THREE.Group {
   /** シェーダーを並列コンパイルしてから返す。読み込み中も画面が固まらない */
   static async create(renderer, opts = {}) {
     const w = new GeoWater(renderer, { ...opts, defer: true });
-    await w._warm(SCENES[w.opts.scene] ?? 0);
+    if (renderer.isGPURenderer) await w._warmGPU();
+    else await w._warm(SCENES[w.opts.scene] ?? 0);
     if (w._dead) return w;
     w._start();
     return w;
@@ -182,6 +183,30 @@ export class GeoWater extends THREE.Group {
     this.setFloats(this.opts.floats);
     this.setWeed(this.opts.weed);
     this.started = true;
+  }
+  /** WebGPU: 描かずに一通り呼び出し、要るシェーダーを並列に用意する */
+  async _warmGPU(scene = this.opts.scene, cams = [[0, 1, 3]]) {
+    const r = this.renderer,
+      cam = new THREE.PerspectiveCamera(34, 1, 0.03, 30);
+    await r.collect(() => {
+      if (!this.started) this._start();
+      this._far = false;
+      this._step(1 / 60, 1);
+      this._compose();
+      r.domElement.width ||= 4;
+      for (const p of cams) {
+        cam.position.set(...p);
+        cam.lookAt(0, 0, 0);
+        cam.updateMatrixWorld();
+        for (const o of [this._grnMat, this._airMat]) this._points(o, this._nRT, false);
+        if (this.opts.walls) this._points(this._airWall, this._nRT, false);
+        r.setRenderTarget(null);
+        this.surface.onBeforeRender(r, null, cam);
+        r.setRenderTarget(null);
+        r.draw(this.surface.material, this.surface.geometry, false);
+      }
+    });
+    this.started = false;
   }
   async _warm(scene) {
     const r = this.renderer,
@@ -226,6 +251,37 @@ export class GeoWater extends THREE.Group {
   }
   /** もう片方の基質と水中のシェーダーを裏で用意し、切り替えを速くする */
   async preload() {
+    if (this.renderer.isGPURenderer) {
+      const P = this.P,
+        r = this.renderer,
+        R = this.R,
+        q = this._quad.geometry;
+      const other = 1 - this.shared.uScene.value;
+      if (this.opts.weed) this._initWeed();
+      return r.collect(() => {
+        const at = (m, t, g = q, pts = false) => {
+          r.setRenderTarget(t);
+          r.draw(m, g, pts);
+        };
+        const f = new THREE.WebGLRenderTarget(4, 4, { type: THREE.FloatType, depthBuffer: false });
+        for (const k of ['height' + other, 'relax']) at(P[k], f);
+        if (other) {
+          at(P.pool, R.bed0);
+          at(P.surfCopy, R.surfP);
+        } else at(P.bedUp, R.state[0]);
+        at(P.underPos, this._gRT);
+        at(P.underVol, this._uRT);
+        at(P.under, this._sRT);
+        at(this._bubMat, this._wRT, this._pts, true);
+        at(this._airSub, this._wRT, this._aPts, true);
+        if (this._wd) {
+          at(this._wd.sim, this._wd.rt[0]);
+          at(this._wd.draws[0].material, this._gRT, this._wd.draws[0].geometry);
+          at(this._wd.draws[1].material, this._sRT, this._wd.draws[1].geometry);
+        }
+        f.dispose();
+      });
+    }
     const s = new THREE.Scene(),
       m = new THREE.Mesh(this._quad.geometry, this.P['height' + (1 - this.shared.uScene.value)]);
     s.add(m);
@@ -1165,9 +1221,13 @@ export class GeoWater extends THREE.Group {
     if (this._gz !== this.R.bed.version_) {
       this._gz = this.R.bed.version_;
       const a = new Float32Array(R.width * R.height * 4);
-      this._guard(() => this.renderer.readRenderTargetPixels(R, 0, 0, R.width, R.height, a));
-      this._gh = a;
+      if (this.renderer.isGPURenderer) this.renderer.read(R).then((d) => (this._gh = d));
+      else {
+        this._guard(() => this.renderer.readRenderTargetPixels(R, 0, 0, R.width, R.height, a));
+        this._gh = a;
+      }
     }
+    if (!this._gh) return -9; // 読み終わるまでは制限しない
     const i = Math.min(R.width - 1, Math.max(0, Math.floor(((x + 1.25) / 2.25) * R.width))),
       j = ((Math.floor(((z + 1) / 2) * R.height) % R.height) + R.height) % R.height;
     return this._gh[(j * R.width + i) * 4 + 3];
