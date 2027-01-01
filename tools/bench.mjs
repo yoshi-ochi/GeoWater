@@ -42,7 +42,7 @@ const open = async (ren, q, off) => {
         g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px);
       };
       for (let i = 0; i < 90; i++) {
-        W._step(1 / 60, W.q.sub);
+        W._step(1 / 60, W.sub);
         if (i % 2) W._lay();
         if (i % 15 === 14) await sync();
       }

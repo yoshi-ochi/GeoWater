@@ -666,6 +666,7 @@ export class GeoWater extends THREE.Group {
         uSeedW: new THREE.Vector4(),
       }),
     };
+    for (const k in this.P) this.P[k].name = 'gw_' + k;
     this.P.vol.uniforms.uFroth = this.shared.uFroth;
     this.P.lace.uniforms.uNet = this.P.stay.uniforms.uNet = this.shared.uNet;
   }
@@ -1727,6 +1728,13 @@ export class GeoWater extends THREE.Group {
       console.warn(`GeoWater: terrain heights ${t.min.toFixed(2)}..${t.max.toFixed(2)} m were limited to -0.36..0.40 m`);
     return t;
   }
+  /**
+   * 1/60 秒を、水の計算で何回に分けるか。1回で波が進むのが1マスに満たない範囲で、いちばん少なくする。
+   * 小中の波で 0.87 マス、大波で 0.90 マスまで(tools/cfl.mjs)。q.sub の回数と比べた水面の差は、同じ計算を2度走らせたときの差と変わらない
+   */
+  get sub() {
+    return Math.ceil((this.q.sub * (this.opts.level > 2 ? 13 : 11)) / 17);
+  }
   setLevel(l) {
     this.opts.level = Math.min(3, Math.max(1, l | 0));
     if (this.opts.breaker != null) this._reslope();
@@ -1989,10 +1997,10 @@ export class GeoWater extends THREE.Group {
     }
   }
   // 1/60 秒進める。db = 水中の気泡と砂粒を進める時間。0 なら飛ばし、次の回にまとめて進める(1コマで2回進める重い端末だけ。ほかの計算には影響しない)
-  _step(dt, sub, db = dt) {
+  // split なら、後半(砂・粒・飛沫)を呼ぶ関数を this._rest に残す
+  _step(dt, sub, db = dt, split = false) {
     const R = this.R,
       ph = this.phys,
-      L = LEVELS[this.opts.level],
       vis = this.opts.viscosity,
       s = this.shared.uScene.value;
     this._emitWaves();
@@ -2145,68 +2153,79 @@ export class GeoWater extends THREE.Group {
         });
         R.air.reverse();
       }
-      const X = this.P.sed.uniforms,
-        nu = ph.nu * vis,
-        stir = ph.stir * this.opts.sediment;
-      if (this._nu !== nu || this._cf !== ph.cf) {
-        this._nu = nu;
-        this._cf = ph.cf;
-        X.uWs.value.set(...SAND.d.map((d) => fallSpeed(d, nu)));
-        X.uUc.value.set(...SAND.d.map((d) => critSpeed(d, nu, ph.cf)));
-        X.uPick.value.set(...SAND.d.map((d, i) => SAND.p[i] * pickUp(d, nu)));
-      } // 粘いほどゆっくり沈む
-      const sd = {
-        tState: st,
-        tFoam: fF,
-        tFlowUV: fU,
-        tEddy: R.eddy.texture,
-        tBedN: R.bed.textures[0],
-        uDt: db,
-        uTime: this.time,
-        uStir: stir,
-        uScene: s,
-      };
-      this._run('sed', R.sed[1], { ...sd, tSed: R.sed[0].textures[0], tSedB: R.sed[0].textures[1], uCf: ph.cf, uInit: 0 });
-      R.sed.reverse();
-      const [sS, sB] = R.sed[0].textures;
-      if (!this._far) {
-        this._run('grain', R.grain[1], {
-          ...sd,
-          tPos: R.grain[0].textures[0],
-          tVel: R.grain[0].textures[1],
-          tSed: sS,
-          tSedB: sB,
-          tSurf: R.surf.texture,
-          uNu: nu,
-          uFrame: this.frame,
-        });
-        R.grain.reverse();
-      }
-      this._run('white', R.white[1], {
-        ...fr,
-        tPos: R.white[0].textures[0],
-        tVel: R.white[0].textures[1],
-        tState: st,
-        tSurf: R.surf.texture,
-        tFoam: fF,
-        tFoamK: fK,
-        tFlowUV: fU,
-        tMap: R.map.texture,
-        tEddy: R.eddy.texture,
-        tBedN: R.bed.textures[0],
-        uDt: db,
-        uTime: this.time,
-        uSpray: L.spray,
-        uFoamGain: L.foam,
-        uFoamLife: ph.foamLife,
-        uFrame: this.frame,
-        uScene: s,
-      });
-      R.white.reverse();
-      this._points(this._impMat, R.impact, true);
-      this._drops = true;
-      this._stepSmall(dt, st);
+      if (split) this._rest = () => this._guard(() => this._stepRest(dt, db, st));
+      else this._stepRest(dt, db, st);
     });
+  }
+  /** _step の後半: 砂、粒、飛沫 */
+  _stepRest(dt, db, st) {
+    const R = this.R,
+      ph = this.phys,
+      L = LEVELS[this.opts.level],
+      s = this.shared.uScene.value,
+      [fF, fU, fK] = R.foam[0].textures,
+      fr = { tFrA: R.front[0].textures[0], tFrB: R.front[0].textures[1] };
+    const X = this.P.sed.uniforms,
+      nu = ph.nu * this.opts.viscosity,
+      stir = ph.stir * this.opts.sediment;
+    if (this._nu !== nu || this._cf !== ph.cf) {
+      this._nu = nu;
+      this._cf = ph.cf;
+      X.uWs.value.set(...SAND.d.map((d) => fallSpeed(d, nu)));
+      X.uUc.value.set(...SAND.d.map((d) => critSpeed(d, nu, ph.cf)));
+      X.uPick.value.set(...SAND.d.map((d, i) => SAND.p[i] * pickUp(d, nu)));
+    } // 粘いほどゆっくり沈む
+    const sd = {
+      tState: st,
+      tFoam: fF,
+      tFlowUV: fU,
+      tEddy: R.eddy.texture,
+      tBedN: R.bed.textures[0],
+      uDt: db,
+      uTime: this.time,
+      uStir: stir,
+      uScene: s,
+    };
+    this._run('sed', R.sed[1], { ...sd, tSed: R.sed[0].textures[0], tSedB: R.sed[0].textures[1], uCf: ph.cf, uInit: 0 });
+    R.sed.reverse();
+    const [sS, sB] = R.sed[0].textures;
+    if (!this._far) {
+      this._run('grain', R.grain[1], {
+        ...sd,
+        tPos: R.grain[0].textures[0],
+        tVel: R.grain[0].textures[1],
+        tSed: sS,
+        tSedB: sB,
+        tSurf: R.surf.texture,
+        uNu: nu,
+        uFrame: this.frame,
+      });
+      R.grain.reverse();
+    }
+    this._run('white', R.white[1], {
+      ...fr,
+      tPos: R.white[0].textures[0],
+      tVel: R.white[0].textures[1],
+      tState: st,
+      tSurf: R.surf.texture,
+      tFoam: fF,
+      tFoamK: fK,
+      tFlowUV: fU,
+      tMap: R.map.texture,
+      tEddy: R.eddy.texture,
+      tBedN: R.bed.textures[0],
+      uDt: db,
+      uTime: this.time,
+      uSpray: L.spray,
+      uFoamGain: L.foam,
+      uFoamLife: ph.foamLife,
+      uFrame: this.frame,
+      uScene: s,
+    });
+    R.white.reverse();
+    this._points(this._impMat, R.impact, true);
+    this._drops = true;
+    this._stepSmall(dt, st);
   }
   /** 細かい刻みが要るもの: 浮く物、海藻、落ちた粒の波紋 */
   _stepSmall(dt, st) {
@@ -2361,7 +2380,7 @@ export class GeoWater extends THREE.Group {
     this.acc = Math.min(this.acc + dt, 2.5 * h);
     const n = Math.floor(this.acc / h + 0.02);
     if (n > 0) {
-      for (let k = 1; k <= n; k++) this._step(h, this.q.sub, k < n ? 0 : h * n);
+      for (let k = 1; k <= n; k++) this._step(h, this.sub, k < n ? 0 : h * n);
       this.acc -= n * h;
     }
     if (n > 0 || !this._ready) {

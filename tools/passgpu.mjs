@@ -31,7 +31,7 @@ const r = await p.evaluate(
     w.resize();
     W.resolution = res;
     for (let i = 0; i < at * 60; i++) {
-      W._step(1 / 60, W.q.sub);
+      W._step(1 / 60, W.sub);
       if (i % 2) W._lay();
       R.flush();
       if (i % 20 === 19) await R.finish();

@@ -384,7 +384,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
       // 静止画として見せる時刻まで、描かずに計算だけ進める。途中の動きは見せない
       this._last = t;
       for (let i = 0; i < 4; i++) {
-        this.water._step(1 / 60, this.water.q.sub);
+        this.water._step(1 / 60, this.water.sub);
         if (i % 2) this.water._lay();
       }
       if (this.water.time < STILL_T) return;
@@ -497,7 +497,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     const g = this.renderer.getContext(),
       px = new Uint8Array(4);
     for (let i = 0; i < n; i++) {
-      this.water._step(1 / 60, this.water.q.sub);
+      this.water._step(1 / 60, this.water.sub);
       if (i % 2) this.water._lay();
       if (this.renderer.isGPURenderer) this.renderer.flush();
       else if (i % 30 === 29) g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px);

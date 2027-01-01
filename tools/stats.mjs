@@ -1,4 +1,5 @@
 // 1歩ずつ(N=1)と、1コマで2歩(N=2)で、泡・濁り・ぬれの量の時間平均が同じかを比べる: node tools/stats.mjs 場所 強さ [秒=12]
+// NS=1,3 で歩数の組を、SUBS=17,0 で水の計算の刻みの組(0 = 標準)を変える
 import './fresh.mjs';
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
@@ -8,14 +9,15 @@ const [, , sc = 'sand', lv = 3, T = 12] = process.argv,
 setTimeout(async () => (console.log('時間切れ'), await p.close().catch(() => {}), process.exit(2)), 115e3).unref();
 await p.setViewport({ width: 800, height: 500 });
 const rows = [];
-for (const N of (process.env.NS || '1,2').split(',').map(Number)) {
+const SUBS = (process.env.SUBS || '0,0').split(',').map(Number);
+for (const [at, N] of (process.env.NS || '1,2').split(',').map(Number).entries()) {
   await p.goto(
     `http://localhost:${process.env.PORT || 5188}/shot.html?scene=${sc}&level=${lv}&renderer=webgpu&seed=${process.env.SEED || 7}`,
   );
   await p.waitForFunction('window.ready', { timeout: 40000 });
   rows.push(
     await p.evaluate(
-      async (N, T) => {
+      async (N, T, SUB) => {
         const W = w.water,
           R = w.renderer,
           o = {},
@@ -32,7 +34,7 @@ for (const N of (process.env.NS || '1,2').split(',').map(Number)) {
         w.setView('oblique', true);
         w.draw();
         for (let i = 1; i <= (T * 60) / N; i++) {
-          for (let k = 1; k <= N; k++) W._step(1 / 60, W.q.sub, k < N ? 0 : N / 60);
+          for (let k = 1; k <= N; k++) W._step(1 / 60, SUB || W.sub, k < N ? 0 : N / 60);
           if (N > 1 || i % 2) W._lay();
           if (i % 15 === 14) await R.finish();
           if ((i * N) % 30 < N && (i * N) / 60 > 2) {
@@ -60,6 +62,7 @@ for (const N of (process.env.NS || '1,2').split(',').map(Number)) {
       },
       N,
       +T,
+      SUBS[at],
     ),
   );
 }

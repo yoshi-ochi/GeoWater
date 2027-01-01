@@ -32,7 +32,7 @@ const r = await p.evaluate(
     w.resize();
     W.resolution = res;
     for (let i = 0; i < 150; i++) {
-      W._step(1 / 60, W.q.sub);
+      W._step(1 / 60, W.sub);
       if (i % 2) W._lay();
       if (i % 15 === 14) await sync();
     }

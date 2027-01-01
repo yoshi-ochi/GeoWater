@@ -6,15 +6,15 @@ import { FULLSCREEN_VS } from './shaders/common.js';
 // 計算と描画を毎秒30回(重いときは20回)にし、その仕事を2回(3回)の画面更新に割り振る。画面には、完成した前後2枚を水の速さとカメラの動きでずらして混ぜた絵を、更新のたびに出す。
 // 2回に1回(3回に2回)のコマは計算した絵ではなく、補った絵。視点の動きには毎回追従する
 const H = 1 / 60;
-// 仕事の重さの目安(ミリ秒の比)。[水だけの1歩, 最後の1歩とその他の計算, 泡の地図, 水面, 位置, 気泡, 陰影, 泡と飛沫]。遠目と接写の間は、画素の大きさで補間する
+// 仕事の重さの目安(ミリ秒の比)。[水だけの1歩, 最後の1歩と泡や気泡, 砂と飛沫, 泡の地図, 水面, 位置, 気泡, 陰影, 泡と飛沫]。遠目と接写の間は、画素の大きさで補間する
 const COST = {
   sand: [
-    [3.9, 7.9, 1.8, 4.7, 0.8, 1, 1.2, 1.5],
-    [4.8, 8.2, 3.2, 4.8, 0.9, 4.6, 3.2, 2.8],
+    [2.9, 4.5, 2.6, 2.3, 2.9, 2.2, 1, 1, 1.7],
+    [3.1, 5, 2.7, 3.4, 3.1, 0.6, 3.2, 2.5, 2.7],
   ],
   rock: [
-    [3.6, 6.8, 1.8, 5, 1.6, 1.6, 4, 2],
-    [3.6, 6.8, 3.2, 5.2, 2.7, 6.9, 9, 6.5],
+    [3, 4.5, 2.6, 2.4, 2.9, 1.6, 1.5, 2.5, 2],
+    [3.2, 4.8, 2.7, 2.4, 3.5, 1.2, 5, 6.5, 4.4],
   ],
 };
 
@@ -165,12 +165,13 @@ export class Tween {
       near = Math.min(1, Math.max(0, Math.log2(0.0033 / Math.max(W._px || 0.0033, 1e-5)) / 2)),
       px = (W._gRT.width * W._gRT.height) / 547560,
       n = this.steps,
-      w = c[0].map((a, i) => (a + (c[1][i] - a) * near) * (i > 3 ? px : 1)),
-      sub = W.q.sub,
+      w = c[0].map((a, i) => (a + (c[1][i] - a) * near) * (i > 4 ? px : 1)),
+      sub = W.sub,
       k = this.kept[2];
     const f = [
       ...Array.from({ length: n - 1 }, () => () => W._step(H, sub, 0)),
-      () => W._step(H, sub, n * H),
+      () => W._step(H, sub, n * H, true),
+      () => W._rest(),
       () => W._lay(),
       () => W._top(),
       () => {
@@ -186,13 +187,28 @@ export class Tween {
     ];
     for (let i = 2; i < n; i++) w.unshift(w[0]);
     k.span = n * H;
-    const sum = w.reduce((a, b) => a + b);
-    let at = 0;
-    this.jobs = f.map((run, i) => {
-      const o = { run, mid: (at + w[i] / 2) / sum, sim: i < n };
-      at += w[i];
-      return o;
-    });
+    // 順番を守ったまま画面の更新 q 回に分け、いちばん重い回がいちばん軽くなる所で切る
+    const q = Math.max(1, Math.round((n * H) / this.gap)),
+      N = w.length,
+      best = [Array(N + 1).fill(Infinity)],
+      cut = [];
+    best[0][0] = 0;
+    for (let g = 1; g <= q; g++) {
+      best[g] = Array(N + 1).fill(Infinity);
+      cut[g] = Array(N + 1).fill(0);
+      for (let i = 0; i <= N; i++)
+        for (let j = i, sum = 0; j >= 0; sum += w[--j] || 0) {
+          const m = Math.max(best[g - 1][j], sum);
+          if (m < best[g][i]) ((best[g][i] = m), (cut[g][i] = j));
+        }
+    }
+    const mid = [];
+    for (let g = q, i = N; g > 0; g--) {
+      const j = cut[g][i];
+      for (let a = j; a < i; a++) mid[a] = (g - 0.5) / q;
+      i = j;
+    }
+    this.jobs = f.map((run, i) => ({ run, mid: mid[i], sim: i <= n }));
   }
   _keep(k) {
     const W = this.W,

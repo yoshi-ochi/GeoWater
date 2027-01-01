@@ -57,7 +57,7 @@ const run = async (N, seed = 0) => {
       for (let i = 1; i <= (T * 60) / N; i++) {
         for (let k = 1; k <= N; k++) {
           W._last = k === N;
-          W._step(1 / 60, W.q.sub, only ? 1 / 60 : k < N ? 0 : N / 60);
+          W._step(1 / 60, W.sub, only ? 1 / 60 : k < N ? 0 : N / 60);
         }
         if (N > 1 || i % 2 === 0) W._lay();
         if ((i * N) % 30) continue;
