@@ -57,7 +57,7 @@ To play with every setting, run `npm run dev` and open http://localhost:5188. Th
 | `floats` | `none` (default) / `duck` / `wood` / `both`. Ducks and driftwood that drift with the water and get stranded on the beach |
 | `weed` | `off` removes the seaweed from the rocky reef |
 | `mesh` | `none` (default) / `split` / `lens` / `all`. Shows the wireframe, by cursor position for `split` and `lens` |
-| `renderer` | `webgl` always uses WebGL 2. Default: WebGPU where it works, otherwise WebGL 2 |
+| `renderer` | `webgl` always uses WebGL 2. Default: WebGPU where it works, otherwise WebGL 2. Browsers offer WebGPU only on HTTPS pages and `localhost` |
 | `tween` | `auto` (default) fills in frames between the computed ones when the device struggles / `on` always / `off` never. See [Speed](#speed) |
 | `seed` | Random seed for the terrain |
 | `walls` | `off` hides the cut sides of the block |

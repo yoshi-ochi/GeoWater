@@ -48,7 +48,7 @@ npm install three https://github.com/yoshi-ochi/GeoWater/releases/download/v1.1.
 | `foam` | 水面の泡の質感。`half` 半々(標準) / `bubble` 粒と穴のある泡(タグ `foam-bubble`) / `cream` なめらかな泡(タグ `foam-cream`) |
 | `settle` | 落ち着いた泡の形。`patch` まだらにちぎれ、砂の上では粒に崩れて消える(標準) / `net` 網目(以前の形。水が引いた所の泡はどちらも地面に留まるので、そこだけタグ `foam-half` の絵と違う) |
 | `sediment` | 砂の巻き上がりの強さ 0〜3(省略時 1、0 で砂なし) |
-| `renderer` | `webgl` で必ず WebGL 2 を使う。省略時は WebGPU、使えなければ WebGL 2 |
+| `renderer` | `webgl` で必ず WebGL 2 を使う。省略時は WebGPU、使えなければ WebGL 2。WebGPU は HTTPS のページと `localhost` でだけ使える |
 | `tween` | 間のコマを補うか。`auto` 重いときだけ(標準) / `on` いつも / `off` 補わない |
 | `seed` | 地形の乱数 |
 | `walls` | `off` で断面を隠す |
