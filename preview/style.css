@@ -29,6 +29,9 @@ hr{margin:4px 0 8px;border:0;border-top:1px solid var(--line)}
 .foot{flex:none;display:flex;align-items:center;gap:5px}.foot button{flex:0 0 46px;min-height:44px}.foot svg{width:24px;height:24px}
 #fps{flex:1;text-align:right;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
 
+/* リポジトリへのリンク。右下の作者表示のすぐ上に、同じ見た目で置く */
+#repo{position:absolute;right:6px;bottom:28px;padding:4px 6px;border-radius:3px;font:11px/1.5 system-ui,sans-serif;color:var(--ink);background:rgba(238,240,234,.72);text-underline-offset:2px}#repo:hover{background:var(--paper)}
+
 /* 操作の手引き。視点を動かしたら消える */
 #hint{position:absolute;left:calc(50% + 166px);top:16px;transform:translateX(-50%);display:flex;gap:16px;padding:6px 14px;color:var(--ink);background:color-mix(in srgb,var(--paper) 86%,transparent);border:1px solid var(--line);border-radius:6px;pointer-events:none;transition:opacity .5s}
 #hint span{display:flex;align-items:center;gap:4px}#hint svg{width:28px;height:28px}#hint svg+svg{width:22px;height:22px}#hint:empty{display:none}#hint.off{opacity:0;visibility:hidden;transition:opacity .5s,visibility 0s .5s}
@@ -41,4 +44,5 @@ hr{margin:4px 0 8px;border:0;border-top:1px solid var(--line)}
   #hint{left:50%;top:max(8px,env(safe-area-inset-top));gap:12px;padding:5px 10px}
   /* 下の設定バーに隠れるので、作者表示を上の隅へ */
   .geowater-credit{bottom:auto!important;top:calc(max(8px,env(safe-area-inset-top)) + 46px)}
+  #repo{bottom:auto;top:calc(max(8px,env(safe-area-inset-top)) + 70px)}
 }
