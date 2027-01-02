@@ -20,13 +20,6 @@ GeoWater simulates and draws a 2 m x 2 m patch of shoreline in the browser. This
 | Stranded foam | Faded as if sinking into the sand | Each bubble keeps its density and pops at its own time |
 | Rock slopes | A thin film of water climbed the rock and flickered | Water a few millimetres deep is shown as the sheen of wet rock |
 
-## What still differs
-
-- The water has one height at each point. The inside of a barrel cannot be seen from below, and water cannot flow under overhanging rock.
-- Vertical turbulence under the waves is an approximation, not a 3D solution of the flow equations.
-- Foam and sand amounts are not strictly conserved.
-- On the beach with rough waves, a small step sometimes remains at the ends of a wave that is starting to break.
-
 ## Speed
 
 | Scene | WebGPU | WebGL 2 |
