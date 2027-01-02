@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GeoWater } from './GeoWater.js';
+import { GPURenderer } from './gpu/renderer.js';
 import { Orbit, VIEWS, ROCK_VIEWS } from './orbit.js';
 import { loadTerrain } from './terrain.js';
 
@@ -12,6 +13,19 @@ const TEXT = {
     sand: 'Waves on a sandy shore',
     rock: 'Waves on a rocky shore',
   },
+};
+// 軽い描き方の段(_adapt)。[間のコマを補う間隔, 内部解像度の倍率]
+const LADDER = {
+  auto: [
+    [0, 1],
+    [2, 1],
+    [2, 0.86],
+    [2, 0.74],
+    [3, 0.74],
+    [3, 0.64],
+    [3, 0.55],
+  ],
+  off: [1, 0.86, 0.74, 0.64, 0.55].map((v) => [0, v]),
 };
 const CREDIT = { text: 'GeoWater © miiol', url: '' }; // url を入れるとリンクになる
 const text = (el) => TEXT[(el.closest('[lang]')?.lang || navigator.language || 'en').startsWith('ja') ? 'ja' : 'en'];
@@ -45,6 +59,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     'mesh',
     'credit',
     'motion',
+    'tween',
     'terrain',
     'terrain-min',
     'terrain-max',
@@ -74,6 +89,10 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     if (this.getAttribute('poster')) this._showPoster(this.getAttribute('poster'));
     c.addEventListener('webglcontextlost', () => this._showPoster());
     c.addEventListener('webglcontextrestored', () => this._hidePoster());
+    c.addEventListener(
+      'geowater-gpu-lost',
+      () => c === this.canvas && this.getAttribute('renderer') !== 'webgpu' && this._useGL(),
+    );
     this._mq = matchMedia('(prefers-reduced-motion: reduce)');
     this._mq.addEventListener('change', (this._onMotion ||= () => this._motion()));
     // 止めて見せるときは最初の1枚まで数秒かかるので、同じ構図なら同梱の静止画でつなぐ
@@ -89,6 +108,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
       this._showPoster();
     this.ready = this._init(c);
     this.ready.catch((e) => {
+      if (c !== this.canvas) return; // WebGL2 でやり直している
       this.renderer?.dispose();
       if (!this._on) return;
       c.remove();
@@ -174,7 +194,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     }
     this._land = v || null;
     this._landId = (this._landId || 0) + 1;
-    if (this.water) this.water.setTerrain(this._land, { detail: this._detail() });
+    if (this.water) this._when('terrain', { terrain: !!v }, () => this.water.setTerrain(this._land, { detail: this._detail() }));
   }
   _detail() {
     const v = parseFloat(this.getAttribute('terrain-detail'));
@@ -197,16 +217,47 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
       return null;
     }
   }
+  /** WebGPU が途中で使えなくなったら、同じ視点のまま WebGL2 で作り直す */
+  _useGL() {
+    const o = this.orbit;
+    this._back = null;
+    this.disconnectedCallback();
+    this._noGPU = true;
+    this.connectedCallback();
+    if (o?.moved)
+      this.ready.then(
+        () => this.orbit && ((this.orbit.moved = true), this.orbit.set({ az: o.az, pol: o.pol, d: o.d, t: o.t.toArray() }, true)),
+        () => {},
+      );
+    return this.ready;
+  }
   async _init(c) {
+    try {
+      await this._build(c);
+    } catch (e) {
+      if (this.backend !== 'webgpu' || c !== this.canvas || this.getAttribute('renderer') === 'webgpu') throw e;
+      console.warn('GeoWater: WebGPU failed, using WebGL2', e);
+      await this._useGL();
+    }
+  }
+  async _build(c) {
     await new Promise((r) => setTimeout(r));
-    if (!this._on) return; // 直後にスクリプトが設定した属性も拾う
-    const r = (this.renderer = new THREE.WebGLRenderer({
-      canvas: c,
-      antialias: false,
-      alpha: true,
-      powerPreference: 'high-performance',
-      preserveDrawingBuffer: this.hasAttribute('preserve'),
-    }));
+    if (c !== this.canvas) return; // 直後にスクリプトが設定した属性も拾う
+    const want = this.getAttribute('renderer'); // 'webgl' = 必ず WebGL2, それ以外は WebGPU を優先し、使えなければ WebGL2
+    this.backend = null;
+    const gpu =
+      want === 'webgl' || this._noGPU ? null : await GPURenderer.create({ canvas: c, powerPreference: 'high-performance' });
+    if (c !== this.canvas) return gpu?.dispose();
+    const r = (this.renderer =
+      gpu ||
+      new THREE.WebGLRenderer({
+        canvas: c,
+        antialias: false,
+        alpha: true,
+        powerPreference: 'high-performance',
+        preserveDrawingBuffer: this.hasAttribute('preserve'),
+      }));
+    this.backend = gpu ? 'webgpu' : 'webgl2';
     r.setClearColor(0x000000, 0);
     this.scene3 = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(34, 1, 0.03, 30);
@@ -217,7 +268,9 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     const landId = this._landId,
       landUrl = this.getAttribute('terrain'),
       land = await this._readLand();
+    const first = this._first();
     const water = await GeoWater.create(r, {
+      tween: first > 0,
       terrain: land,
       terrainDetail: this._detail(),
       scene: this.getAttribute('scene') || 'sand',
@@ -240,7 +293,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
       walls: this.getAttribute('walls') !== 'off',
       override: JSON.parse(this.getAttribute('override') || '{}'),
     });
-    if (!this._on) {
+    if (c !== this.canvas) {
       water.dispose();
       r.dispose();
       return;
@@ -279,7 +332,8 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     this.orbit.floor = (x, z) => (this.camera.position.y < 0.3 ? this.water.groundAt(x, z) : -9);
     this.setView(VIEWS[this.getAttribute('view')] ? this.getAttribute('view') : 'oblique', true);
     if (!this.hasAttribute('controls')) c.style.pointerEvents = 'none';
-    this.scale = 1;
+    this._rungs(first);
+    this._born = performance.now();
     this.speed = 1;
     this.visible = true;
     this.stats = { fps: 0, ms: 0 };
@@ -302,12 +356,13 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     }
     if (this.hasAttribute('manual')) this._reveal();
     this.dispatchEvent(new CustomEvent('geowater-ready'));
-    if (!this.hasAttribute('manual')) setTimeout(() => this.water?.preload(), 1500);
+    if (!this.hasAttribute('manual')) setTimeout(() => this.water?.preload({ under: this.hasAttribute('controls') }), 1500);
   }
   resize() {
     const w = this.clientWidth || 1,
       h = this.clientHeight || 1;
-    const pr = this.pixelRatio || Math.min(devicePixelRatio || 1, 2, Math.max(Math.sqrt(3.2e6 / (w * h)), 0.75));
+    const px = 3.2e6 * Math.max(0.5, this.scale ** 2), // 内部解像度を下げたら、拡大した後の画素も減らす(見分けは付かない)
+      pr = this.pixelRatio || Math.min(devicePixelRatio || 1, 2, Math.max(Math.sqrt(px / (w * h)), 0.75));
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
@@ -332,7 +387,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
       // 静止画として見せる時刻まで、描かずに計算だけ進める。途中の動きは見せない
       this._last = t;
       for (let i = 0; i < 4; i++) {
-        this.water._step(1 / 60, this.water.q.sub);
+        this.water._step(1 / 60, this.water.sub);
         if (i % 2) this.water._lay();
       }
       if (this.water.time < STILL_T) return;
@@ -344,7 +399,8 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     if (this._ft.length >= 45) {
       const s = [...this._ft].sort((a, b) => a - b),
         med = s[22];
-      this.stats = { fps: 1000 / (this._ft.reduce((a, b) => a + b) / this._ft.length), ms: med, scale: this.scale };
+      this.stats = { fps: 1000 / (this._ft.reduce((a, b) => a + b) / this._ft.length), ms: med, scale: this.scale, made: 0 };
+      this.stats.made = this.tween ? Math.min(this.stats.fps, 60) / this.tween : this.stats.fps;
       this._ft.length = 0;
       if (!this.pixelRatio && !this.hasAttribute('fixed')) this._adapt(s.slice(0, -2).reduce((a, b) => a + b) / (s.length - 2)); // 単発の引っかかりは除いた平均
       this.dispatchEvent(new CustomEvent('geowater-stats', { detail: this.stats }));
@@ -378,50 +434,80 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     this._fov = f + (goal - f) * (1 - Math.exp(-dt * 4));
     this._lens();
   }
-  // 遅いコマが続いたら内部解像度を下げ、必要な分だけ戻す。画面側の上限が 60fps より低い環境(省電力時など)もあるので、
-  // 最小まで下げて出た速さをその環境の上限(_cap)として覚え、それを保てる範囲で最も高い解像度に落ち着かせる
+  // 遅いコマが続いたら軽い描き方へ1段ずつ移り、余裕があれば戻す。画面側の上限が 60fps より低い環境(省電力時など)もあるので、
+  // 最後まで下げて出た速さをその環境の上限(_cap)として覚え、それを保てる範囲で最もきれいな段に落ち着かせる
   _adapt(ms) {
-    const MIN = 0.55,
-      FULL = 16.7,
-      set = (v) => {
-        this.scale = v;
-        this.water.resolution = v;
-      };
-    const cap = this._cap || FULL;
+    const FULL = 16.7,
+      L = this._ladder,
+      at = this._rung,
+      cap = this._cap || FULL;
     if (ms < cap) this._cap = Math.max(FULL, ms);
     const heavy = ms > cap * 1.1;
     if (this._up) {
-      const from = this._up;
-      this._up = 0;
+      this._up = false;
       if (heavy) {
-        set(from);
-        this._wait = this._back = Math.min(60, (this._back || 4) * 2);
+        this._step(at + 1);
+        this._wait = this._back = Math.min(90, (this._back || 5) * 2);
         return;
       }
     } // 上げすぎたら1段戻し、次に試すまでの間隔を延ばす
-    if (heavy && this.scale > MIN) {
-      this._from ||= { ms, scale: this.scale };
-      set(Math.max(MIN, this.scale * 0.74));
-      this._wait = 1;
+    if (heavy && at < L.length - 1) {
+      this._from ||= { ms, at };
+      this._step(Math.min(L.length - 1, at + (ms > cap * 1.7 ? 2 : 1)));
+      this._wait = Math.max(3, (this._back || 0) >> 1);
       return;
+    }
+    if (heavy && performance.now() - this._born < 12e3) {
+      this._from = null;
+      return; // 始まりの遅さは一時的。これをその環境の上限と思い込んで、重い段へ戻さない
     }
     if (heavy) {
       this._cap = ms;
       const d = this._from;
       this._from = null;
-      if (d && ms > d.ms * 0.95) set(d.scale);
+      if (d && ms > d.ms * 0.95) this._step(d.at);
       this._wait = 2;
       return;
-    } // 下げても速くならなければ解像度は原因ではない
+    } // 軽くしても速くならなければ、描き方が原因ではない
     if (this._wait > 0) {
       this._wait--;
       return;
     }
     this._from = null;
-    if (this.scale < 1) {
-      this._up = this.scale;
-      set(Math.min(1, this.scale * 1.16));
+    if (at > 0) {
+      this._up = true;
+      this._wait = 2;
+      this._step(at - 1);
     }
+  }
+  // 段の一覧。[間のコマを補う間隔(0 = 補わない。tween.js), 内部解像度の倍率]
+  _rungs(at = 0) {
+    const t = this.getAttribute('tween');
+    this._from = null;
+    this._up = false;
+    this._ladder = LADDER[t === 'off' ? 'off' : 'auto'].slice(t === 'on' ? 1 : 0);
+    this._step(at);
+  }
+  // 始めの段。描き始めの数秒は、ドライバーが初めて使うシェーダーを裏で作り直していて遅い。軽い段から始め、余裕があれば上げる
+  _first() {
+    if (
+      this.pixelRatio ||
+      this.still ||
+      ['fixed', 'manual'].some((k) => this.hasAttribute(k)) ||
+      this.getAttribute('tween') === 'off'
+    )
+      return 0;
+    return this.getAttribute('tween') === 'on' ? 3 : 4; // どちらも [3, 0.74]
+  }
+  _step(i) {
+    this._rung = i;
+    const [tween, scale] = this._ladder[i],
+      same = scale === this.scale;
+    this.tween = tween;
+    this.scale = scale;
+    this.water.setTween(tween);
+    this.water.resolution = scale;
+    if (!same) this.resize(); // 画面側の画素数も合わせる
   }
   /** 検証用: 秒数ぶん決定的に進める */
   advance(sec) {
@@ -429,9 +515,10 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     const g = this.renderer.getContext(),
       px = new Uint8Array(4);
     for (let i = 0; i < n; i++) {
-      this.water._step(1 / 60, this.water.q.sub);
+      this.water._step(1 / 60, this.water.sub);
       if (i % 2) this.water._lay();
-      if (i % 30 === 29) g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px);
+      if (this.renderer.isGPURenderer) this.renderer.flush();
+      else if (i % 30 === 29) g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px);
     }
     this.water._compose();
     this.draw();
@@ -460,15 +547,21 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     if (!this.water || a === b) return;
     const w = this.water,
       o = w.opts;
-    if (k === 'mesh') {
-      w.setMesh(b);
-      this._cm = null;
-    }
-    if (k === 'scene') w.setScene(b);
+    if (k === 'mesh')
+      this._when(k, { mesh: b }, () => {
+        this.water.setMesh(b);
+        this._cm = null;
+      });
+    if (k === 'scene')
+      this._when(k, { scene: b }, () => {
+        this.water.setScene(b);
+        this.dispatchEvent(new CustomEvent('geowater-scene', { detail: { scene: this.water.sceneName } }));
+      });
     if (k === 'level') w.setLevel(+b);
     if (this.still && (k === 'level' || k === 'breaker')) queueMicrotask(() => this.water?.reset()); // 静止画も新しい波で描き直す
     if (k === 'credit') this._sign();
     if (k === 'motion') this._motion();
+    if (k === 'tween') this._rungs();
     if (k.startsWith('terrain') && !this._land) this._reland();
     else if (k === 'terrain-detail') w.setTerrain(this._land, { detail: this._detail() });
     if (k === 'view' && VIEWS[b]) this.setView(b);
@@ -477,21 +570,37 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     if (k === 'clarity') w.setClarity(+b);
     if (k === 'sediment') w.setSediment(b ?? 1);
     if (k === 'breaker') w.setBreaker(b);
-    if (k === 'floats') w.setFloats(b);
+    if (k === 'floats') this._when(k, { floats: b }, () => this.water.setFloats(b));
     if (k === 'weed') w.setWeed(b !== 'off');
     if (k === 'foam') w.setFoam(b);
     if (k === 'settle') w.setSettle(b);
-    if (k === 'plankton') w.setPlankton(b ?? 0);
+    if (k === 'plankton') this._when(k, { murk: +b > 0 }, () => this.water.setPlankton(b ?? 0));
     if (k === 'plankton-color') w.setPlankton(null, b || 'green');
-    if (k === 'river') w.setRiver(b ?? 0);
+    if (k === 'river') this._when(k, { murk: +b > 0 }, () => this.water.setRiver(b ?? 0));
     if (k === 'river-color') w.setRiver(null, b || 'clay');
+  }
+  /** 設定 next に要るシェーダーがそろってから fn を呼ぶ。それまで今の絵が動き続ける。続けて変えたら、最後の1回だけを使う */
+  _when(k, next, fn) {
+    const W = this.water,
+      N = (this._nth ||= {}),
+      n = (N[k] = (N[k] || 0) + 1),
+      ok = () => N[k] === n && this.water === W;
+    if (!this._busy && !W.prepare(next)) return fn();
+    const me = (this._busy = Promise.resolve(this._busy)
+      .then(() => ok() && W.prepare(next))
+      .then(() => ok() && fn())
+      .catch((e) => console.error(e))
+      .then(() => {
+        if (this._busy === me) this._busy = null;
+      }));
   }
   _reland() {
     const id = (this._landId = (this._landId || 0) + 1);
     queueMicrotask(async () => {
       if (id !== this._landId) return; // 続けて変わった属性は、最後の1回だけ読む
       const g = await this._readLand();
-      if (id === this._landId) this.water?.setTerrain(g, { detail: this._detail() });
+      if (id !== this._landId || !this.water) return;
+      this._when('terrain', { terrain: !!g }, () => this.water.setTerrain(g, { detail: this._detail() }));
     });
   }
   disconnectedCallback() {
@@ -507,6 +616,7 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     this._note?.remove();
     this._credit?.remove();
     this.canvas?.remove();
+    this.canvas = null;
     for (const k of this._kids || []) k.hidden = false;
     this._shown = false;
     this._on = false;

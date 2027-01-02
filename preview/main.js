@@ -22,6 +22,8 @@ if (JA)
 if (!q.has('floats')) w.setAttribute('floats', q.get('scene') === 'rock' ? 'duck' : 'both');
 // 検査や共有のために、URL でも指定できる
 for (const k of [
+  'renderer',
+  'tween',
   'scene',
   'level',
   'view',
@@ -134,7 +136,7 @@ const place = () => {
   const rock = water.sceneName === 'rock',
     wood = on.wood && !rock,
     f = on.duck ? (wood ? 'both' : 'duck') : wood ? 'wood' : 'none';
-  if (f !== water.opts.floats) water.setFloats(f);
+  if (f !== water.opts.floats) w.setAttribute('floats', f);
   water.setWeed(on.weed);
   for (const [v, b] of things) {
     b.setAttribute('aria-pressed', on[v]);
@@ -151,13 +153,18 @@ group(
   ],
   water.sceneName,
   (v) => {
-    water.setScene(v);
-    place();
-    el(water.opts.sunElevation);
-    az(water.opts.sunAzimuth);
-    if (!w.orbit.moved) w.setView('oblique');
+    $('scene').setAttribute('aria-busy', true); // 用意ができるまで、今の場面が動き続ける
+    w.setAttribute('scene', v);
   },
 );
+w.addEventListener('geowater-scene', () => {
+  $('scene').removeAttribute('aria-busy');
+  place();
+  el(water.opts.sunElevation);
+  az(water.opts.sunAzimuth);
+  if (!w.orbit.moved) w.setView('oblique');
+});
+$('scene').addEventListener('pointerenter', () => water.prepare({ scene: water.sceneName === 'rock' ? 'sand' : 'rock' }));
 group(
   'level',
   [
@@ -238,7 +245,8 @@ group(
   let t = water.opts.river ? CLEAR * (1 - water.opts.river) : CLEAR;
   const murk = () => {
     water.setClarity(0.6 + (0.4 * Math.max(0, t - CLEAR)) / (1 - CLEAR));
-    water.setRiver(Math.max(0, 1 - t / CLEAR), c.value);
+    w.setAttribute('river-color', c.value);
+    w.setAttribute('river', Math.max(0, 1 - t / CLEAR));
   };
   Object.assign(c, {
     type: 'color',
@@ -327,6 +335,7 @@ $('play').onclick = () => {
 };
 shown();
 w.addEventListener('geowater-stats', (e) => {
-  $('fps').textContent = Math.round(e.detail.fps) + ' fps';
+  const { fps, made } = e.detail; // 間のコマを補っているときは「実際に計算した枚数→表示した枚数」
+  $('fps').textContent = (made < fps * 0.8 ? Math.round(made) + '→' : '') + Math.round(fps) + ' fps';
 });
 window.geoWater = w;

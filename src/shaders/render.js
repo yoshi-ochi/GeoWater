@@ -51,7 +51,7 @@ void main() {
       fbm(vUv * 5.0, ivec2(5), 6, 0.62, 10));
 }`;
 
-const GRADE = /* glsl */ `
+export const GRADE = /* glsl */ `
 // 暗部と明部に色を残す階調。純黒・純白には到達しない
 vec3 grade(vec3 c) {
   c *= uExposure; c = clamp(c, 0.0, 60.0);
@@ -1085,14 +1085,15 @@ in vec3 position; out vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_
 export const COMPOSE_FS =
   COMMON +
   /* glsl */ `
-// uMesh: xy = カーソル(画面の割合), z = 丸窓の半径(高さの割合), w = 0 なし / 1 左右 / 2 丸窓 / 3 全体。uCell = 網目の1目[m]
+// uMesh: xy = カーソル(画面の割合), z = 丸窓の半径(高さの割合)。uWire = 0 なし / 1 左右 / 2 丸窓 / 3 全体。uCell = 網目の1目[m]
 in vec2 vUv;
 out vec4 outColor;
 uniform sampler2D tShade, tPos, tSpr, tFVol;
 uniform mat4 uMVP;
 uniform vec3 uGradeLow, uGradeHigh;
 uniform float uExposure;
-uniform vec4 uMesh;
+uniform vec3 uMesh;
+uniform int uWire;
 uniform vec2 uCell;
 ` +
   GRADE +
@@ -1145,10 +1146,10 @@ void main() {
   }
   vec4 q = uMVP * vec4(P.xyz, 1.0);
   gl_FragDepth = P.w > 0.5 ? clamp(q.z / q.w * 0.5 + 0.5, 0.0, 1.0) : 1.0;
-  if (uMesh.w > 0.5) { // カーソルを境に、完成画と網目を入れ替える
+  if (uWire > 0) { // カーソルを境に、完成画と網目を入れ替える
     // 境目までの画素数。正の側が網目
     vec2 dl = (vUv - uMesh.xy) / r;
-    float e = uMesh.w > 2.5 ? 1e4 : uMesh.w > 1.5 ? uMesh.z / max(r.x, r.y) - length(dl) : -dl.x;
+    float e = uWire > 2 ? 1e4 : uWire > 1 ? uMesh.z / max(r.x, r.y) - length(dl) : -dl.x;
     // 内部の解像度が画面より粗くても線がギザギザにならないよう、位置は周りの4点から補間し、傾きもそこから求める
     vec2 g = vUv / r - 0.5, gf = fract(g);
     ivec2 gi = ivec2(floor(g)), gm = textureSize(tPos, 0) - 1;

@@ -45,13 +45,13 @@ try {
         out.push(`${nm}: 発行 ${md(c)} ms / 終わるまで ${md(t)} ms`);
       };
       const all = (n) => {
-        for (let k = 1; k <= n; k++) W._step(h, W.q.sub, k < n ? 0 : h * n);
+        for (let k = 1; k <= n; k++) W._step(h, W.sub, k < n ? 0 : h * n);
         W._compose();
         w.draw();
       };
       {
-        run('1歩', () => W._step(h, W.q.sub));
-        run('1歩(気泡と砂なし)', () => W._step(h, W.q.sub, 0));
+        run('1歩', () => W._step(h, W.sub));
+        run('1歩(気泡と砂なし)', () => W._step(h, W.sub, 0));
         run('合成', () => W._compose());
         run('表示', () => w.draw());
         run('1コマ(1歩)', () => all(1));

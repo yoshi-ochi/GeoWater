@@ -110,7 +110,9 @@ vec4 rockHeight(vec2 p) {
     // 地層は一定の走向傾斜(岸向きに傾く)
     vec2 dip = vec2(0.20, 0.09) + (r.yz - 0.5) * 0.16;
     block += dot(-c.d * (2.0 / 5.0), dip);
-    float joint = smoothstep(0.0, 0.25, c.edge);
+    // smoothstep と sqrt を続けると、Windows の WebGL(D3D)では t が1つ落ちて t(3-2t) になる。確定した岩の形はそれなので、はっきり書く
+    float joint = sat(c.edge / 0.25);
+    joint *= 3.0 - 2.0 * joint;
     joint = mix(joint, sqrt(joint), 0.35);
     h = base + block * mix(0.35, 1.0, joint) - 0.030 * (1.0 - joint);
     h += (rr.x - 0.5) * 0.034 * j2 - 0.014 * (1.0 - j2) + dot(c2.d, rr.yz - 0.5) * 0.050;
@@ -122,7 +124,8 @@ vec4 rockHeight(vec2 p) {
   // 小さな割れ面
   Cell c3 = worley(S(q + 0.010 * rr.xy, 31.0), P(31.0), 1.0, uSeed + 11);
   vec3 r3 = hash3(c3.id, uSeed + 12);
-  h += dot(c3.d, r3.yz - 0.5) * 0.026 + (r3.x - 0.5) * 0.008 - 0.004 * (1.0 - smoothstep(0.0, 0.10, c3.edge));
+  float e3 = sat(c3.edge / 0.10); // ここも WebGL での実際の形 t(3-2t)
+  h += dot(c3.d, r3.yz - 0.5) * 0.026 + (r3.x - 0.5) * 0.008 - 0.004 * (1.0 - e3 * (3.0 - 2.0 * e3));
   // 地層の段差(硬軟互層の差別侵食)
   // 層の厚さは不揃い
   float s = (h + 0.30 * q.x + 0.12 * q.y + 0.030 * fbm(S(p, 8.0), P(8.0), 4, 0.5, uSeed + 13)) / 0.036;

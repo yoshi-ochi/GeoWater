@@ -12,8 +12,7 @@ export type MeshMode = 'none' | 'split' | 'lens' | 'all';
 export type PlanktonName = 'green' | 'diatom' | 'red' | 'milky';
 export type RiverName = 'clay' | 'red' | 'gray' | 'humic';
 export type Hex = `#${string}`;
-export type ViewName =
-  | 'oblique' | 'shore' | 'top' | 'low' | 'close' | 'sea' | 'under' | 'split' | 'section' | 'wall';
+export type ViewName = 'oblique' | 'shore' | 'top' | 'low' | 'close' | 'sea' | 'under' | 'split' | 'section' | 'wall';
 
 /** Heights in metres over the 2 m x 2 m patch. Column 0 is offshore (x = -1), row 0 is z = -1. */
 export interface TerrainGrid {
@@ -107,6 +106,7 @@ export class GeoWater extends Group {
   /** Advance by dt seconds and prepare the textures for this camera. Call once per frame before rendering */
   update(dt: number, camera?: Camera): void;
   setView(camera: Camera): void;
+  /** With WebGPU this can freeze the page for seconds unless `prepare({ scene })` has finished. On the tag, set the `scene` attribute instead */
   setScene(name: SceneName): this;
   /** Use your own terrain; null returns to the built-in one. Throws on unusable input and keeps the current terrain */
   setTerrain(source: Terrain | null, options?: { detail?: number }): this;
@@ -125,12 +125,19 @@ export class GeoWater extends Group {
   setFoam(kind: Foam): this;
   setSettle(kind: Settle): this;
   setWalls(on: boolean): this;
+  /**
+   * Compute and draw only every 2nd (or 3rd) 60 Hz frame, spread that work over the frames, and fill in the frames between
+   * from the flow of the water and the camera. Roughly halves the work per frame. `<geo-water>` turns this on by itself when needed
+   */
+  setTween(every: boolean | 2 | 3): this;
   setMesh(mode: MeshMode): this;
   /** Where the wireframe comparison is centred: (0, 0) bottom left, (1, 1) top right */
   meshAt(x: number, y: number): this;
   /** Ground height in metres at (x, z). Reads back from the GPU after a terrain change */
   groundAt(x: number, z: number): number;
-  preload(): Promise<void>;
+  preload(options?: { under?: boolean }): Promise<void>;
+  /** With WebGPU, compiles in the background what the next settings need; null when nothing is missing. The tag does this by itself */
+  prepare(next: { scene?: SceneName; floats?: Floats; murk?: boolean; terrain?: boolean; mesh?: MeshMode }): Promise<void> | null;
   reset(): this;
   dispose(): void;
 }
@@ -138,7 +145,10 @@ export class GeoWater extends Group {
 export interface GeoWaterStats {
   fps: number;
   ms: number;
+  /** Internal resolution in use, 0.55–1 */
   scale?: number;
+  /** Frames per second that were really computed. Lower than `fps` while in-between frames are being filled in */
+  made?: number;
 }
 export interface GeoWaterElementEventMap extends HTMLElementEventMap {
   'geowater-ready': CustomEvent<null>;
@@ -147,6 +157,8 @@ export interface GeoWaterElementEventMap extends HTMLElementEventMap {
   'geowater-stats': CustomEvent<GeoWaterStats>;
   /** The reduced-motion state changed */
   'geowater-motion': CustomEvent<{ still: boolean }>;
+  /** The `scene` attribute took effect. With WebGPU the old scene keeps running until the new one is ready */
+  'geowater-scene': CustomEvent<{ scene: SceneName }>;
 }
 /** The `<geo-water>` tag */
 export class GeoWaterElement extends HTMLElement {
@@ -155,6 +167,8 @@ export class GeoWaterElement extends HTMLElement {
   /** The three.js object, once ready */
   readonly water: GeoWater | null;
   readonly canvas: HTMLCanvasElement;
+  /** What the water is drawn with, once ready */
+  readonly backend: 'webgpu' | 'webgl2' | null;
   readonly stats: GeoWaterStats;
   /** True while shown as a still picture (the `motion` attribute, or the reduced-motion setting of the OS) */
   readonly still: boolean;
@@ -163,7 +177,10 @@ export class GeoWaterElement extends HTMLElement {
   /** Your terrain: a function, a grid, an image URL, or null */
   get terrain(): Terrain | string | null;
   set terrain(value: Terrain | string | null | undefined);
-  setView(view: ViewName | { az: number; pol: number; d: number; t: [number, number, number]; fov?: number }, snap?: boolean): void;
+  setView(
+    view: ViewName | { az: number; pol: number; d: number; t: [number, number, number]; fov?: number },
+    snap?: boolean,
+  ): void;
   addEventListener<K extends keyof GeoWaterElementEventMap>(
     type: K,
     listener: (this: GeoWaterElement, ev: GeoWaterElementEventMap[K]) => unknown,
@@ -191,6 +208,10 @@ export interface GeoWaterAttributes {
   paused?: boolean | '';
   /** Default: follow the reduced-motion setting of the OS */
   motion?: 'full' | 'still';
+  /** Default: WebGPU where it works, otherwise WebGL2. `webgl` always uses WebGL2. Read when the tag is added to the page */
+  renderer?: 'webgl';
+  /** Filling in frames between the computed ones. `auto` (default) only when the device struggles, `on` always, `off` never */
+  tween?: 'auto' | 'on' | 'off';
   /** Picture shown while loading and on devices that cannot draw the water */
   poster?: string;
   terrain?: Terrain | string | null;
