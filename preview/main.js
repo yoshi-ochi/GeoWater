@@ -68,11 +68,11 @@ $('fold').onclick = () => fold($('panel-body').hidden);
 fold(!matchMedia('(max-width:560px),(max-height:500px)').matches);
 
 w.addEventListener('geowater-error', () => {
-  $('loading').hidden = true;
+  $('loading').classList.add('off');
   if (!w.water) $('panel').hidden = $('hint').hidden = true; // 描けない端末では、静止画だけを見せる
 });
 await w.ready;
-$('loading').hidden = true;
+$('loading').classList.add('off');
 const water = w.water;
 
 // ---- 絵記号のボタン。items = [値, 絵記号, 名前]
