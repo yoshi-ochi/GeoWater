@@ -79,7 +79,7 @@ npm install three https://github.com/yoshi-ochi/GeoWater/releases/download/v1.1.
 
 動きは滑らかになったが、水を計算する回数が増えたわけではない。WebGL 2 でも 52〜56 fps で、この PC では WebGPU とほぼ同じ。ほかの GPU は測っていない。作者のスマホ(標準は `low`)は v1.1.0 で 60 fps だったが、この版では測っていない。
 
-読み込み後の約20秒は、ブラウザとグラフィックドライバーがシェーダーを最適化しているので遅い。
+読み込み直後は、グラフィックドライバーがシェーダーを最適化しているので遅い(この PC で最初の6秒が約 40 fps。ほかの処理で混んでいると 20 秒ほど続く)。そのため軽い描き方から始め、余裕があれば数秒で画質を上げる。
 
 ### 動きを減らす設定と、描けない端末
 
@@ -184,6 +184,7 @@ node tools/merge.mjs sand 2 8      # 気泡と砂粒を2コマまとめて進め
 node tools/load.mjs                # CPU の命令発行と GPU の終わりまでの時間を分けて測る
 node tools/webgpu.mjs rock 3       # 水の流れの計算を WebGPU に移したときの速さと答えの差
 node tools/change.mjs webgpu        # 設定を次々に変えて、エラーと長いコマを調べる
+node tools/flash.mjs                # 開始・再開・やり直しのとき、壊れた絵が一瞬でも出ないか
 node tools/tween.mjs rock 3 4 close   # 補ったコマを書き出す
 node tools/cfl.mjs rock 13         # 水の計算の刻みの余裕を、波と砕け方の全組で調べる
 node tools/stats.mjs sand 3 10     # まとめて計算しても、泡・ぬれ・砂の量が変わらないか

@@ -132,7 +132,7 @@ When the device cannot keep up with the display, the tag lightens its work in th
 1. **Fill in frames.** The water is computed and drawn 30 (then 20) times a second, and that work is spread evenly over the screen updates. Each screen update shows a blend of the two finished pictures before and after it, shifted along the flow of the water and the current camera. So at "55 fps", one frame in two (or two in three) is filled in, not computed. `el.stats.made` tells how many frames a second were really computed. Set `tween="off"` if you want computed frames only.
 2. **Lower the internal resolution**, down to 0.55.
 
-The first 20 seconds or so after loading are slower, because the browser and the graphics driver are still optimising the shaders.
+The first seconds after loading are slower (about 40 fps for 6 seconds on that laptop, up to 20 seconds when other programs are busy), because the graphics driver is still optimising the shaders. The tag therefore starts with the lighter settings, and raises the quality within a few seconds where there is room.
 
 On the author's phone, where `quality` defaults to `low`, v1.1.0 ran at 60 fps; later versions have not been measured on a phone. It is slower on battery or when other programs are busy.
 
