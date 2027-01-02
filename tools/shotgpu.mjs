@@ -20,7 +20,7 @@ setTimeout(
   },
   +(E.T || 110) * 1000,
 ).unref();
-// base = 比較の基準(軽量化を始める前の版を PA=5190 で配る。作り方は docs/review-log.md)
+// base = 比較の基準(軽量化を始める前の版を PA=5190 で配る)
 const shoot = async (ren, N, extra, base) => {
   const p = await b.newPage(),
     out = [];

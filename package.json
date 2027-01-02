@@ -31,7 +31,9 @@
     "dist/posters",
     "types",
     "THIRD_PARTY_NOTICES.md",
-    "README.ja.md"
+    "README.ja.md",
+    "docs/usage.md",
+    "docs/usage.ja.md"
   ],
   "scripts": {
     "dev": "vite --port 5188 --strictPort",
