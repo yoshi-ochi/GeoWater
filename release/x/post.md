@@ -15,7 +15,7 @@ v1.1.0 を公開したので「公開版」を使います。「予告版」は�
 
 HTMLのタグ1つで置けます。Three.js製、MITライセンスです。
 
-https://github.com/yoshi-ochi/GeoWater
+触れるページ: https://yoshi-ochi.github.io/GeoWater/
 #threejs
 ```
 
@@ -37,6 +37,8 @@ Three.js製。公開に向けて準備中です。
 砂浜と岩礁の2種類で、波の強さは3段階。水中からも見られます。水の濁りや太陽の向きも変えられ、自分の地形も使えます。
 
 動画は1コマずつ高めの解像度で描き出したものです。実際のなめらかさは端末によって変わります。
+
+コード: https://github.com/yoshi-ochi/GeoWater
 ```
 
 ## English
@@ -50,7 +52,7 @@ Waves break, foam piles up and pops, sand moves, seaweed sways. The water is sim
 
 One HTML tag. Three.js, MIT licensed.
 
-https://github.com/yoshi-ochi/GeoWater
+Try it: https://yoshi-ochi.github.io/GeoWater/
 #threejs
 ```
 
@@ -72,4 +74,6 @@ Made with Three.js. Release coming soon.
 Sandy beach or rocky reef, three wave strengths, above or below the surface. Water clarity, sun and terrain are yours to change.
 
 The video was rendered frame by frame at a higher resolution. Live smoothness depends on your device.
+
+Code: https://github.com/yoshi-ochi/GeoWater
 ```
