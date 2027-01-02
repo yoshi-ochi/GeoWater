@@ -68,11 +68,11 @@ $('fold').onclick = () => fold($('panel-body').hidden);
 fold(!matchMedia('(max-width:560px),(max-height:500px)').matches);
 
 w.addEventListener('geowater-error', () => {
-  $('loading').hidden = true;
+  $('loading').classList.add('off');
   if (!w.water) $('panel').hidden = $('hint').hidden = true; // 描けない端末では、静止画だけを見せる
 });
 await w.ready;
-$('loading').hidden = true;
+$('loading').classList.add('off');
 const water = w.water;
 
 // ---- 絵記号のボタン。items = [値, 絵記号, 名前]
@@ -230,9 +230,7 @@ group(
   'mesh',
   [
     ['none', 'mNone', T('網目なし', 'No wireframe')],
-    ['split', 'mSplit', T('左右', 'Wireframe on one side')],
-    ['lens', 'mLens', T('丸窓', 'Wireframe lens')],
-    ['all', 'mAll', T('全体', 'Wireframe everywhere')],
+    ['split', 'mSplit', T('網目を見せる(カーソルの左側)', 'Wireframe left of the cursor')],
   ],
   water.opts.mesh || 'none',
   (v) => w.setAttribute('mesh', v),
