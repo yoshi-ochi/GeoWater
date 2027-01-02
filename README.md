@@ -22,12 +22,24 @@ GeoWater simulates and draws a 2 m x 2 m patch of shoreline in the browser. This
 
 ## Speed
 
+### Laptop with integrated graphics (Intel Iris Xe)
+
 | Scene | WebGPU | WebGL 2 |
 |---|---|---|
 | Sand, medium waves, from above | 55 to 56 fps | 54 to 56 fps |
 | Sand, rough waves, shore view | 52 to 56 fps | 53 to 56 fps |
 | Rock, rough waves, close up | 50 to 54 fps | 52 to 56 fps |
 
-Current main branch on a laptop with integrated graphics (Intel Iris Xe), 1440 x 900 at pixel density 2, `medium` quality. Filled-in frames are included; 14 to 29 frames a second were really computed.
+Current main branch, 1440 x 900 at pixel density 2, `medium` quality. Filled-in frames are included; 14 to 29 frames a second were really computed.
+
+### iPhone (Safari)
+
+| Scene | WebGPU | WebGL 2 |
+|---|---|---|
+| Sand, medium waves, from above | 60 fps | 46 fps |
+| Sand, rough waves, shore view | 60 fps | 47 fps* |
+| Rock, rough waves, close up | 57 fps | 35 fps |
+
+Same version, one run per scene, 402 x 660 at pixel density 3, `low` quality (the default on phones), so not directly comparable with the laptop. WebGPU computed nearly every frame. WebGL 2 includes filled-in frames; 14 to 25 a second were really computed. *For reference only: the page was briefly hidden before this run.
 
 [MIT](LICENSE), © 2026 miiol
