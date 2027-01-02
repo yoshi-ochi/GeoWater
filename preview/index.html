@@ -3,13 +3,26 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>GeoWater</title>
+<meta name="description" content="Two metres of shoreline, simulated live in your browser. Drag to look around.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="GeoWater">
+<meta property="og:description" content="Two metres of shoreline, simulated live in your browser. Drag to look around.">
+<meta property="og:url" content="https://yoshi-ochi.github.io/GeoWater/">
+<meta property="og:image" content="https://yoshi-ochi.github.io/GeoWater/card.jpg">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Rough waves breaking over dark rocks">
+<meta name="twitter:card" content="summary_large_image">
 <script>if (/^ja/.test(navigator.language)) document.documentElement.lang = 'ja';</script>
 <link rel="icon" href="data:,"><link rel="stylesheet" href="./style.css">
 </head>
 <body>
 <geo-water id="water" controls tabindex="0" aria-label="3D shoreline. Arrow keys rotate, Shift + arrow keys move, plus and minus zoom"></geo-water>
-<p id="loading" role="img" aria-label="Preparing the water"><svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 18q3.5-10 7 0t7 0 7 0 7 0"/></svg></p>
+<div id="loading" role="img" aria-label="Preparing the water"><div class="sea" aria-hidden="true">
+  <div class="run"><svg viewBox="0 0 384 72"><path d="M0 60C28 60 30 17 57 17 79 17 90 34 82 51 78 39 68 34 60 40 49 48 53 60 71 60H96C124 60 126 17 153 17 175 17 186 34 178 51 174 39 164 34 156 40 145 48 149 60 167 60H192C220 60 222 17 249 17 271 17 282 34 274 51 270 39 260 34 252 40 241 48 245 60 263 60H288C316 60 318 17 345 17 367 17 378 34 370 51 366 39 356 34 348 40 337 48 341 60 359 60H384"/></svg><svg class="drops" viewBox="0 0 384 72"><circle cx="88" cy="22" r="2.6"/><circle cx="96" cy="33" r="2"/><circle cx="93" cy="46" r="2.8"/><circle cx="184" cy="22" r="2.6"/><circle cx="192" cy="33" r="2"/><circle cx="189" cy="46" r="2.8"/><circle cx="280" cy="22" r="2.6"/><circle cx="288" cy="33" r="2"/><circle cx="285" cy="46" r="2.8"/><circle cx="376" cy="22" r="2.6"/><circle cx="384" cy="33" r="2"/><circle cx="381" cy="46" r="2.8"/></svg></div>
+  <div class="run back"><svg viewBox="0 0 384 24"><path d="M0 12q12-9 24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0"/></svg></div>
+</div></div>
 <div id="hint" aria-hidden="true"></div>
+<a id="repo" href="https://github.com/yoshi-ochi/GeoWater" target="_blank" rel="noopener">github.com/yoshi-ochi/GeoWater</a>
 <section id="panel" aria-label="Settings">
   <div id="panel-body">
     <div class="row" id="scene" role="group" aria-label="Place"></div>
