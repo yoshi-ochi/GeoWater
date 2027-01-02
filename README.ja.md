@@ -2,6 +2,8 @@
 
 [English](README.md)
 
+**ブラウザで触る: https://yoshi-ochi.github.io/GeoWater/**
+
 2 m 四方の波打ち際をブラウザで計算して描く部品 GeoWater を、参照した動画・写真や前の版と見比べ、不自然な所を直した記録の要約。全文は [docs/review-log.md](docs/review-log.md)、参照資料は [docs/references.md](docs/references.md)。使い方は [docs/usage.ja.md](docs/usage.ja.md)。
 
 ## 直したこと
