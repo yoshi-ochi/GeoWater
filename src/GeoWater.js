@@ -206,6 +206,11 @@ export class GeoWater extends THREE.Group {
         r.setRenderTarget(null);
         r.draw(this.surface.material, this.surface.geometry, false);
       }
+      if (this.opts.tween)
+        for (const [m, t] of [...this._passes(), [this.P.mapCopy, this.R.map]]) {
+          r.setRenderTarget(t);
+          r.draw(m, this._quad.geometry, false);
+        }
     });
     this.started = false;
   }
@@ -225,6 +230,7 @@ export class GeoWater extends THREE.Group {
     add(off, this._cMesh.material, this._cMesh.geometry);
     add(off, this._vMesh.material, this._vMesh.geometry);
     add(scr, this.surface.material);
+    if (this.opts.tween) for (const [m, t] of this._passes()) add(t ? off : scr, m);
     for (const m of [this._mapMat, this._impMat, this._sprMat]) add(off, m, this._pts);
     add(off, this._pdMat, this._lGeo);
     add(off, this._pkMat, this._lGeo);
@@ -320,7 +326,7 @@ export class GeoWater extends THREE.Group {
   }
   /** 見ている間に要るようになるシェーダー(間のコマを補う処理、水中)を裏で用意する。WebGL2 では、もう片方の基質のぶんも */
   async preload({ under = true } = {}) {
-    const T = (this._tween ||= new Tween(this)).passes();
+    const T = this._passes();
     if (this.renderer.isGPURenderer) {
       const { P, renderer: r } = this,
         L = T.map(([m, t]) => [m, t]);
@@ -1549,6 +1555,9 @@ export class GeoWater extends THREE.Group {
     W.u.tWV.value = W.rt[0].textures[1];
   }
   /** 間のコマを補う(tween.js)。計算と描画を毎秒30回(3 なら20回)にして2(3)回の画面更新に割り振り、間のコマは水の速さから作る */
+  _passes() {
+    return (this._tween ||= new Tween(this)).passes();
+  }
   setTween(on) {
     if (!on) this._tween?.stop();
     else {

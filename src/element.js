@@ -268,7 +268,9 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     const landId = this._landId,
       landUrl = this.getAttribute('terrain'),
       land = await this._readLand();
+    const first = this._first();
     const water = await GeoWater.create(r, {
+      tween: first > 0,
       terrain: land,
       terrainDetail: this._detail(),
       scene: this.getAttribute('scene') || 'sand',
@@ -330,7 +332,8 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     this.orbit.floor = (x, z) => (this.camera.position.y < 0.3 ? this.water.groundAt(x, z) : -9);
     this.setView(VIEWS[this.getAttribute('view')] ? this.getAttribute('view') : 'oblique', true);
     if (!this.hasAttribute('controls')) c.style.pointerEvents = 'none';
-    this._rungs();
+    this._rungs(first);
+    this._born = performance.now();
     this.speed = 1;
     this.visible = true;
     this.stats = { fps: 0, ms: 0 };
@@ -454,6 +457,10 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
       this._wait = Math.max(3, (this._back || 0) >> 1);
       return;
     }
+    if (heavy && performance.now() - this._born < 12e3) {
+      this._from = null;
+      return; // 始まりの遅さは一時的。これをその環境の上限と思い込んで、重い段へ戻さない
+    }
     if (heavy) {
       this._cap = ms;
       const d = this._from;
@@ -474,12 +481,23 @@ export class GeoWaterElement extends (globalThis.HTMLElement ?? class {}) {
     }
   }
   // 段の一覧。[間のコマを補う間隔(0 = 補わない。tween.js), 内部解像度の倍率]
-  _rungs() {
+  _rungs(at = 0) {
     const t = this.getAttribute('tween');
     this._from = null;
     this._up = false;
     this._ladder = LADDER[t === 'off' ? 'off' : 'auto'].slice(t === 'on' ? 1 : 0);
-    this._step(0);
+    this._step(at);
+  }
+  // 始めの段。描き始めの数秒は、ドライバーが初めて使うシェーダーを裏で作り直していて遅い。軽い段から始め、余裕があれば上げる
+  _first() {
+    if (
+      this.pixelRatio ||
+      this.still ||
+      ['fixed', 'manual'].some((k) => this.hasAttribute(k)) ||
+      this.getAttribute('tween') === 'off'
+    )
+      return 0;
+    return this.getAttribute('tween') === 'on' ? 3 : 4; // どちらも [3, 0.74]
   }
   _step(i) {
     this._rung = i;
