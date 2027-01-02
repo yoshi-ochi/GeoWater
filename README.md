@@ -58,13 +58,13 @@ To play with every setting, run `npm run dev` and open http://localhost:5188. Th
 | `weed` | `off` removes the seaweed from the rocky reef |
 | `mesh` | `none` (default) / `split` / `lens` / `all`. Shows the wireframe, by cursor position for `split` and `lens` |
 | `renderer` | `webgl` always uses WebGL 2. Default: WebGPU where it works, otherwise WebGL 2. Browsers offer WebGPU only on HTTPS pages and `localhost` |
-| `tween` | `auto` (default) fills in frames between the computed ones when the device struggles / `on` always / `off` never. See [Speed](#speed) |
+| `tween` | `auto` (default) fills in frames between the computed ones when the device struggles / `on` always / `off` never |
 | `seed` | Random seed for the terrain |
 | `walls` | `off` hides the cut sides of the block |
 | `paused` | Stops time |
 | `credit` | `off` hides the small author credit in the corner. Its class is `geowater-credit` if you want to restyle it |
 
-The tag stops by itself when it is off screen or in a hidden tab, and lightens its work when the device struggles (see [Speed](#speed)). With WebGPU, a change of `scene`, `floats`, `plankton`, `river`, `terrain` or `mesh` may need new shaders; the current picture keeps moving until they are ready, and `geowater-scene` fires when a new scene is in place. So change these through the attributes: calling `el.water.setScene()` directly does not wait, and can freeze the page for several seconds.
+The tag stops by itself when it is off screen or in a hidden tab. When the device struggles, it computes fewer frames and fills in the ones between (`el.stats.made` tells how many were really computed; `tween="off"` turns this off), then lowers the internal resolution, down to 0.55. With WebGPU, a change of `scene`, `floats`, `plankton`, `river`, `terrain` or `mesh` may need new shaders; the current picture keeps moving until they are ready, and `geowater-scene` fires when a new scene is in place. So change these through the attributes: calling `el.water.setScene()` directly does not wait, and can freeze the page for several seconds.
 
 ### Reduced motion and unsupported devices
 
@@ -117,28 +117,13 @@ Types are included. Write `import type {} from 'geowater/react'` once to use the
 
 ## Speed
 
-Measured on 2 January 2027, three runs per scene, on a laptop with integrated graphics (Intel Iris Xe, i5-1235U), 1440 x 900 at pixel density 2, `medium` quality, plugged in, 25 seconds after the scene was ready. An empty page ran at 56 fps, so that is the ceiling here.
+| Scene | WebGPU | WebGL 2 |
+|---|---|---|
+| Sand, medium waves, from above | 55 to 56 fps | 54 to 56 fps |
+| Sand, rough waves, shore view | 52 to 56 fps | 53 to 56 fps |
+| Rock, rough waves, close up | 50 to 54 fps | 52 to 56 fps |
 
-| Scene | Shown per second | Really computed per second | Internal resolution |
-|---|---|---|---|
-| Sand, medium waves, from above | 55 to 56 | 19 to 29 | 0.64 to 1 |
-| Sand, rough waves, shore view | 52 to 56 | 14 to 19 | 0.64 to 0.74 |
-| Rock, rough waves, close up | 50 to 54 | 18 to 19 | 0.55 to 0.74 |
-
-**The rest of the frames are filled in between the computed ones.** The version before this one, which computed every frame, ran at 27 to 31, 23 to 25 and 16 to 23 fps in turn on the same day. So motion is smoother, but the water itself is not computed more often.
-
-When the device cannot keep up with the display, the tag lightens its work in this order:
-
-1. **Fill in frames.** The water is computed and drawn 30 (then 20) times a second, and that work is spread evenly over the screen updates. Each screen update shows a blend of the two finished pictures before and after it, shifted along the flow of the water and the current camera. So at "55 fps", one frame in two (or two in three) is filled in, not computed. `el.stats.made` tells how many frames a second were really computed. Set `tween="off"` if you want computed frames only.
-2. **Lower the internal resolution**, down to 0.55.
-
-The first seconds after loading are slower (about 40 fps for 6 seconds on that laptop, up to 20 seconds when other programs are busy), because the graphics driver is still optimising the shaders. The tag therefore starts with the lighter settings, and raises the quality within a few seconds where there is room.
-
-On the author's phone, where `quality` defaults to `low`, v1.1.0 ran at 60 fps; later versions have not been measured on a phone. It is slower on battery or when other programs are busy.
-
-WebGPU and WebGL 2 (52 to 56 fps) run at about the same speed on that laptop. Other GPUs have not been measured. The shaders are written once in GLSL and translated to WGSL in the browser, so both draw the same water.
-
-The first visit is slower because the browser has to compile the shaders. On that laptop it took from about 10 seconds to over 30, so consider a `poster`.
+Current main branch on a laptop with integrated graphics (Intel Iris Xe), 1440 x 900 at pixel density 2, `medium` quality. Filled-in frames are included; 14 to 29 frames a second were really computed.
 
 ## How it works
 
