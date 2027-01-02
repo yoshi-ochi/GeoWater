@@ -246,6 +246,7 @@ export class Tween {
     if (!this.have) {
       this._plan();
       this._swap();
+      this._plan(); // 次の1枚の仕事も並べる。忘れると、空の絵を次の絵として混ぜてしまう
       this.acc = -dt;
     }
     let SPAN = this.kept[1].span;
