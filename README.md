@@ -113,15 +113,19 @@ Types are included. Write `import type {} from 'geowater/react'` once to use the
 
 ## Speed
 
-Measured on v1.1.0 (1 January 2027) with the viewer's default settings on a laptop with integrated graphics (Intel Iris Xe, i5-1235U), 1440 x 900 at pixel density 2, `medium` quality, plugged in, with automatic resolution. An empty page ran at 60 fps.
+Measured after v1.1.0 (2 January 2027, three runs per scene) with the viewer's default settings on a laptop with integrated graphics (Intel Iris Xe, i5-1235U), 1440 x 900 at pixel density 2, `medium` quality, plugged in, with automatic resolution. An empty page ran at 60 fps.
 
 | Scene | fps | Internal resolution |
 |---|---|---|
-| Sand, medium waves, from above | 35 to 39 | 0.55 to 0.74 |
-| Sand, rough waves, shore view | 22 to 28 | 0.55 to 0.86 |
-| Rock, rough waves, close up | 22 to 24 | 0.74 to 0.86 |
+| Sand, medium waves, from above | 40 | 0.74 to 0.86 |
+| Sand, rough waves, shore view | 30 to 32 | 0.55 to 0.64 |
+| Rock, rough waves, close up | 24 | 0.55 to 0.74 |
+
+v1.1.0, measured in turn on the same day, ran at 34 to 38, 27 to 29 and 23 fps.
 
 On the author's phone, where `quality` defaults to `low`, it runs at 60 fps. It is slower on battery or when other programs are busy.
+
+GeoWater draws with WebGL 2. As an experiment the water-flow step alone was ported to WebGPU (`tools/webgpu.mjs`). It gave the same answer but ran at 0.67 to 0.90 times the speed of WebGL 2 on that laptop, so the library stays on WebGL 2. The rest has not been tried on WebGPU, nor have other GPUs.
 
 The first visit is slower because the browser has to compile the shaders. On that laptop it took from about 10 seconds to over 30, so consider a `poster`.
 

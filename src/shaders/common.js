@@ -33,6 +33,10 @@ vec2 cycAge(float t) { return fract(t / CYC + vec2(0.0, 0.5)) * CYC; }
 #define AIR_WHITE (uScene == 0 ? vec3(0.90, 0.885, 0.835) : vec3(0.76, 0.83, 0.815))
 float sat(float x) { return clamp(x, 0.0, 1.0); }
 float sq(float x) { return x * x; }
+// 1回で進めるコマ数(1/60秒が1)。重い端末では水中の気泡と砂粒を2コマぶんまとめて進めるので、1回あたりで決めた割合や乱数をこれで合わせる
+#define STEPS max(floor(uDt * 60.0 + 0.5), 1.0)
+// 1回ごとに乱数で揺らす速さの補正。なます速さ k[1/s] のとき、揺れの大きさがまとめ方によらず同じになる
+float kickOf(float dt, float k) { return dt > 0.017 ? sqrt((1.0 - exp(-2.0 * k * dt)) / (1.0 - exp(-k / 30.0))) : 1.0; }
 `;
 
 // 水面の段差(段波、引き波と次の波がぶつかる跳水)。計算格子では 1〜2 マスの崖になるので、その場で見つけて幅のある泡の斜面として扱う

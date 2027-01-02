@@ -1862,8 +1862,8 @@ export class GeoWater extends THREE.Group {
       } else U.uWave.value[i].set(-100, 0, 1, 0);
     }
   }
-
-  _step(dt, sub) {
+  // 1/60 秒進める。db = 水中の気泡と砂粒を進める時間。0 なら飛ばし、次の回にまとめて進める(1コマで2回進める重い端末だけ。ほかの計算には影響しない)
+  _step(dt, sub, db = dt) {
     const R = this.R,
       ph = this.phys,
       L = LEVELS[this.opts.level],
@@ -1974,7 +1974,7 @@ export class GeoWater extends THREE.Group {
         uFrame: this.frame,
       });
       R.patch.reverse();
-      {
+      if (db) {
         const p = R.plume[0].textures;
         this._run('vortSim', R.vort[1], {
           tPos: R.vort[0].textures[0],
@@ -1984,7 +1984,7 @@ export class GeoWater extends THREE.Group {
           tFoamK: fK,
           tPlA: p[0],
           tPlB: p[1],
-          uDt: dt,
+          uDt: db,
           uFrame: this.frame,
         });
         R.vort.reverse();
@@ -1996,28 +1996,28 @@ export class GeoWater extends THREE.Group {
           tFoam: fF,
           tFoamK: fK,
           tLaceA: R.lace[0].texture,
-          uDt: dt,
+          uDt: db,
           uTime: this.time,
           uScene: s,
         });
         R.plume.reverse();
+        this._run('airSim', R.air[1], {
+          tPlA: R.plume[0].textures[0],
+          tPlB: R.plume[0].textures[1],
+          tPos: R.air[0].textures[0],
+          tVel: R.air[0].textures[1],
+          tState: st,
+          tFoam: fF,
+          tFoamK: fK,
+          tFlowUV: fU,
+          tEddy: R.eddy.texture,
+          tLaceA: R.lace[0].texture,
+          uDt: db,
+          uTime: this.time,
+          uFrame: this.frame,
+        });
+        R.air.reverse();
       }
-      this._run('airSim', R.air[1], {
-        tPlA: R.plume[0].textures[0],
-        tPlB: R.plume[0].textures[1],
-        tPos: R.air[0].textures[0],
-        tVel: R.air[0].textures[1],
-        tState: st,
-        tFoam: fF,
-        tFoamK: fK,
-        tFlowUV: fU,
-        tEddy: R.eddy.texture,
-        tLaceA: R.lace[0].texture,
-        uDt: dt,
-        uTime: this.time,
-        uFrame: this.frame,
-      });
-      R.air.reverse();
       const X = this.P.sed.uniforms,
         nu = ph.nu * vis,
         stir = ph.stir * this.opts.sediment;
@@ -2042,9 +2042,10 @@ export class GeoWater extends THREE.Group {
       this._run('sed', R.sed[1], { ...sd, tSed: R.sed[0].textures[0], tSedB: R.sed[0].textures[1], uCf: ph.cf, uInit: 0 });
       R.sed.reverse();
       const [sS, sB] = R.sed[0].textures;
-      if (!this._far) {
+      if (db && !this._far) {
         this._run('grain', R.grain[1], {
           ...sd,
+          uDt: db,
           tPos: R.grain[0].textures[0],
           tVel: R.grain[0].textures[1],
           tSed: sS,
@@ -2200,13 +2201,12 @@ export class GeoWater extends THREE.Group {
   update(dt, camera) {
     const h = 1 / 60;
     this.acc = Math.min(this.acc + dt, 2.5 * h);
-    let did = false;
-    while (this.acc >= h * 0.98) {
-      this._step(h, this.q.sub);
-      this.acc -= h;
-      did = true;
+    const n = Math.floor(this.acc / h + 0.02);
+    if (n > 0) {
+      for (let k = 1; k <= n; k++) this._step(h, this.q.sub, k < n ? 0 : h * n);
+      this.acc -= n * h;
     }
-    if (did || !this._ready) {
+    if (n > 0 || !this._ready) {
       this._compose();
       this._ready = true;
     }

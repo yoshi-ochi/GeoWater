@@ -130,7 +130,7 @@ void main() {
   }
   // 動く泡を後退する水際で1列ずつ写すと、模様が沖の向きへ引き伸ばされる。写すのは大まかな量だけにし、模様は地面に固定したものから作る
   vec2 p = toWorld(vUv);
-  {
+  if (k < 1.0) { // 完全に取り残された所では、今の泡は混ざらないので作らない
     float lo = textureLod(tLive, vUv, 3.6).g;
     float t = min(lo * 0.92, 0.85);
     vec2 c = uNet > 0.5 ? laceNet(p + 7.3, t, 0.7) : laceRaft(p + 7.3, t, 0.0, 0.7);

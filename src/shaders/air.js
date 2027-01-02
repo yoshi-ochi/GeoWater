@@ -56,10 +56,10 @@ void main() {
     }
     w += pv.xz;
     float sg = 0.02 + 0.06 * T;
-    V.xz = mix(V.xz, w, 1.0 - exp(-uDt * 30.0)) + (r.xy - 0.5) * sg * 0.9;
+    V.xz = mix(V.xz, w, 1.0 - exp(-uDt * 30.0)) + (r.xy - 0.5) * sg * 0.9 * kickOf(uDt, 30.0);
     // 浮く速さは大きい泡ほど速い
     float dep = h * (1.0 - P.y), up = mix(0.004, 0.20, s * s);
-    V.y += (up + pv.y - V.y) * (1.0 - exp(-uDt * 16.0)) + (r.z + r2.x + r2.y - 1.5) * sg * 0.75;
+    V.y += (up + pv.y - V.y) * (1.0 - exp(-uDt * 16.0)) + (r.z + r2.x + r2.y - 1.5) * sg * 0.75 * kickOf(uDt, 16.0);
     // かき混ぜの弱い所や深い所では、細かい泡しか残らない
     P.xz += V.xz * uDt;
     P.y += V.y * uDt / hm;
@@ -94,7 +94,7 @@ void main() {
       }
     }
     // 落ちてくる水に押し込まれて沈み始める
-    if (r.z < E * (wall ? 0.16 * smoothstep(0.01, 0.05, textureLod(tState, uv, 0.0).x) : 0.45)) {
+    if (r.z < E * (wall ? 0.16 * smoothstep(0.01, 0.05, textureLod(tState, uv, 0.0).x) : 0.45) * STEPS) {
       vec2 p = toWorld(uv), u = textureLod(tFoamK, uv, 0.0).zw;
       float h = max(textureLod(tState, uv, 0.0).x, 0.004), s = pow(r2.x, wall ? 2.0 : 1.5), d =
           min((0.012 + 0.17 * r2.y * r2.y) * (0.5 + 0.7 * E) * mix(1.25, 0.55, s), h * 0.92);
@@ -108,14 +108,14 @@ void main() {
       vec3 A = textureLod(tLaceA, uv, 0.0).yzw;
       float h = textureLod(tState, uv, 0.0).x;
       bool pl = wall || r3 < 0.7;
-      if (h > 0.012 && (pl || r2.z < 0.025 * min(A.y, 1.0))) {
+      if (h > 0.012 && (pl || r2.z < 0.025 * min(A.y, 1.0) * STEPS)) {
         vec2 p = toWorld(uv), u = textureLod(tFoamK, uv, 0.0).zw;
         float y = 1.0 - min(-0.045 * log(max(1.0 - r.x, 1e-3)), h * 0.92) / h;
         if (pl) {
           y = r.x;
           vec2 pc = plume(tPlA, uv, y).xy;
           float cn = pc.x + pc.y;
-          if (r2.z * 70.0 > cn * cn / (cn + 25.0) * min(sq(h / 0.05), 2.0)) {
+          if (r2.z * 70.0 > STEPS * cn * cn / (cn + 25.0) * min(sq(h / 0.05), 2.0)) {
             outP = P;
             outV = V;
             return;
