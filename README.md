@@ -2,6 +2,8 @@
 
 [日本語](README.ja.md)
 
+**Try it in your browser: https://yoshi-ochi.github.io/GeoWater/**
+
 GeoWater simulates and draws a 2 m x 2 m patch of shoreline in the browser. This is a summary of how it was compared with reference videos and photos and with its own earlier versions, and what was fixed. The [full log](docs/review-log.md) and the [references](docs/references.md) are in Japanese. To use GeoWater, see [docs/usage.md](docs/usage.md).
 
 ## What was fixed
