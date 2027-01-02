@@ -230,9 +230,7 @@ group(
   'mesh',
   [
     ['none', 'mNone', T('網目なし', 'No wireframe')],
-    ['split', 'mSplit', T('左右', 'Wireframe on one side')],
-    ['lens', 'mLens', T('丸窓', 'Wireframe lens')],
-    ['all', 'mAll', T('全体', 'Wireframe everywhere')],
+    ['split', 'mSplit', T('網目を見せる(カーソルの左側)', 'Wireframe left of the cursor')],
   ],
   water.opts.mesh || 'none',
   (v) => w.setAttribute('mesh', v),
